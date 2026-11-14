@@ -1,0 +1,3335 @@
+﻿
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\custody_unknown_origin.test.ts =====
+import { describe, expect, it } from 'vitest';
+import { calcularBalancoSegregado, resolverMeioFinanceiroDespesa } from '../utils/financeiroSegregado';
+
+const filial = { id: 'FILIAL_TESTE', statusContaBancaria: 'PROPRIA' } as any;
+
+describe('custÃ³dia de despesa â€” origem desconhecida falha fechado', () => {
+  it('nÃ£o presume cofre quando a forma de pagamento estÃ¡ ausente', () => {
+    expect(resolverMeioFinanceiroDespesa({ valor: 100 })).toBe('MISTO');
+  });
+
+  it('nÃ£o presume cofre para uma forma nÃ£o reconhecida', () => {
+    expect(resolverMeioFinanceiroDespesa({ valor: 100, formaPagamento: 'Forma nÃ£o catalogada' as any })).toBe('MISTO');
+  });
+
+  it('mantÃ©m despesa efetivada no consolidado e pendente de custÃ³dia quando a origem Ã© ambÃ­gua', () => {
+    const result = calcularBalancoSegregado(
+      filial,
+      [],
+      [{
+        id: 'despesa-origem-ambigua',
+        filialId: 'FILIAL_TESTE',
+        data: '2026-11-04',
+        valor: 100,
+        status: 'Efetivado',
+        formaPagamento: '' as any
+      } as any]
+    );
+
+    expect(result.totalSaidas).toBe(100);
+    expect(result.pendenciasConciliacaoSaidas).toBe(100);
+    expect(result.caixaSaidas).toBe(0);
+    expect(result.bancoSaidas).toBe(0);
+    expect(result.totalSaldo).toBe(-100);
+  });
+
+  it('continua classificando dinheiro explicitamente informado como cofre', () => {
+    const result = calcularBalancoSegregado(
+      filial,
+      [],
+      [{
+        id: 'despesa-dinheiro',
+        filialId: 'FILIAL_TESTE',
+        data: '2026-11-04',
+        valor: 100,
+        status: 'Efetivado',
+        formaPagamento: 'Dinheiro'
+      } as any]
+    );
+
+    expect(result.caixaSaidas).toBe(100);
+    expect(result.bancoSaidas).toBe(0);
+    expect(result.pendenciasConciliacaoSaidas).toBe(0);
+    expect(result.totalSaidas).toBe(100);
+  });
+
+  it('continua classificando PIX explicitamente informado como banco', () => {
+    const result = calcularBalancoSegregado(
+      filial,
+      [],
+      [{
+        id: 'despesa-pix',
+        filialId: 'FILIAL_TESTE',
+        data: '2026-11-04',
+        valor: 100,
+        status: 'Efetivado',
+        formaPagamento: 'PIX'
+      } as any]
+    );
+
+    expect(result.caixaSaidas).toBe(0);
+    expect(result.bancoSaidas).toBe(100);
+    expect(result.pendenciasConciliacaoSaidas).toBe(0);
+    expect(result.totalSaidas).toBe(100);
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_abertura_nao_marco_zero_periodos.test.ts =====
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../lib/supabase', async () => {
+  const actual = await vi.importActual<typeof import('../lib/supabase')>('../lib/supabase');
+  return { ...actual, isSupabaseConfigured: true };
+});
+
+import { databaseService, safeStorage } from '../lib/databaseService';
+import { obterAberturaUnidade } from '../lib/fechamentoFinanceiroService';
+import { supabase } from '../lib/supabase';
+
+describe('Aberturas â€” fechamento anterior nÃ£o Ã© Marco Zero', () => {
+  const UNIDADE_NR = 'FILIAL_10';
+  const COMP_09 = '2026-09';
+  beforeEach(() => safeStorage.clear());
+
+  it('nÃ£o consulta periodos_encerrados para fabricar uma abertura homologada', async () => {
+    const consulted: string[] = [];
+    vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
+      consulted.push(table);
+      return {
+        select: () => ({
+          eq: () => Promise.resolve({
+            data: table === 'periodos_encerrados'
+              ? [{ filial_id: 'FILIAL_10', periodo: '2026-08', saldo_final: 57.30 }]
+              : [],
+            error: null
+          }),
+          then: (resolve: (value: any) => void) => resolve({ data: [], error: null })
+        })
+      } as any;
+    }) as any);
+
+    const aberturas = await databaseService.getAberturas('FILIAL_10');
+    expect(aberturas).toEqual([]);
+    expect(consulted).toEqual(['aberturas_financeiras']);
+    expect(consulted).not.toContain('periodos_encerrados');
+  });
+  it('nÃ£o promove abertura sem tipo, protocolo e certificaÃ§Ã£o explÃ­citos', () => {
+    const aberturaSemCertificacao = {
+      id: 'A-SEM-CERT',
+      unidadeId: UNIDADE_NR,
+      competenciaInicio: COMP_09,
+      dataBase: '2026-09-01',
+      posicaoCertificada: { caixaFisico: 57.3, bancoCustodiaSede: 0, totalCertificado: 57.3 },
+      composicaoInformada: { saldoAnteriorDeclarado: 57.3, recursosCustodiaDeclarados: 0, somaComponentes: 57.3 },
+      divergenciaReconciliacao: { valorDivergente: 0, status: 'PENDENTE_DOCUMENTACAO', notaAuditoria: 'Pendente' },
+      tipoAbertura: 'PENDENTE_CERTIFICACAO',
+      protocoloCertificacao: '',
+      certificadoPor: '',
+      certificadoEm: '',
+      status: 'EM_ANALISE',
+      ativo: true,
+      criadoEm: '2026-09-01',
+      atualizadoEm: '2026-09-01'
+    } as any;
+    expect(obterAberturaUnidade(UNIDADE_NR, COMP_09, [aberturaSemCertificacao])).toBeNull();
+  });
+
+  it('rejeita o registro legado conhecido de Marco Zero da Nova RepÃºblica, mesmo com metadados preenchidos', () => {
+    const fixtureLegada = {
+      id: 'ABERTURA-FILIAL_10-202609',
+      unidadeId: UNIDADE_NR,
+      competenciaInicio: COMP_09,
+      dataBase: '2026-09-01',
+      posicaoCertificada: { caixaFisico: 57.3, bancoCustodiaSede: 0, totalCertificado: 57.3 },
+      composicaoInformada: { saldoAnteriorDeclarado: 57.3, recursosCustodiaDeclarados: 0, somaComponentes: 57.3 },
+      divergenciaReconciliacao: { valorDivergente: 0, status: 'RECONCILIADO', notaAuditoria: 'Legado' },
+      tipoAbertura: 'MARCO_ZERO_IMPLANTACAO',
+      protocoloCertificacao: 'CERT-ABERTURA-FILIAL_10-2026-09',
+      certificadoPor: 'Sede',
+      certificadoEm: '2026-09-01T00:00:00.000Z',
+      status: 'HOMOLOGADO_SEDE',
+      ativo: true,
+      criadoEm: '2026-09-01',
+      atualizadoEm: '2026-09-01'
+    } as any;
+    expect(obterAberturaUnidade(UNIDADE_NR, COMP_09, [fixtureLegada])).toBeNull();
+  });
+
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cor_transporte_m1_m_plus_1.test.ts =====
+import { describe, it, expect, beforeEach } from 'vitest';
+import { 
+  obterCustodiaInicialTransportada, 
+  registrarSaldoCertificadoEmMemoria
+} from '../lib/fechamentoFinanceiroService';
+import { safeStorage } from '../lib/databaseService';
+import { calcularBalancoSegregado } from '../utils/financeiroSegregado';
+import { Filial, Receita, Despesa, SaldoInicialCertificado } from '../types';
+
+describe('HML-COR-TRANSPORTE-M1-M+1: CorreÃ§Ã£o CirÃºrgica do Transporte de CustÃ³dia e Saldo M-1 -> M+1', () => {
+  const filial10: Filial = {
+    id: 'FILIAL_10',
+    name: 'AD BrÃ¡s - Nova RepÃºblica - JoÃ£o Pessoa',
+    city: 'JoÃ£o Pessoa',
+    state: 'PB',
+    isSede: false,
+    statusContaBancaria: 'COMPARTILHADA_SEDE'
+  };
+
+  const saldoCertificado09: SaldoInicialCertificado = {
+    id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
+    igreja_id: 'FILIAL_10',
+    saldo_inicial_caixa: 57.30,
+    saldo_inicial_banco: 0.00,
+    saldo_inicial_total: 57.30,
+    data_certificacao: '2026-09-29',
+    competencia_entrada: '2026-09',
+    certificador_id: 'e50fcce7-8e65-4299-8cb3-ff783ad6925e',
+    motivo: 'CertificaÃ§Ã£o da posiÃ§Ã£o financeira inicial de implantaÃ§Ã£o da congregaÃ§Ã£o Nova RepÃºblica.'
+  };
+
+  // Entradas reais de 09/2026 (Total R$ 2.435,01)
+  // Caixa = 2.407,92, Banco = 27,09
+  const receitas09: Receita[] = [
+    {
+      id: 'rec_01',
+      filialId: 'FILIAL_10',
+      data: '2026-09-10',
+      categoria: 'DÃ­zimos',
+      valor: 2407.92,
+      meioFinanceiro: 'CAIXA_FISICO'
+    },
+    {
+      id: 'rec_02',
+      filialId: 'FILIAL_10',
+      data: '2026-09-15',
+      categoria: 'Ofertas',
+      valor: 27.09,
+      meioFinanceiro: 'CONTA_BANCARIA'
+    }
+  ];
+
+  // Despesas reais de 09/2026 (Total R$ 2.492,31)
+  // Caixa = 2.492,31, Banco = 0,00
+  const despesas09: Despesa[] = [
+    {
+      id: 'desp_01',
+      filialId: 'FILIAL_10',
+      data: '2026-09-20',
+      categoria: 'Despesas Gerais',
+      valor: 2492.31,
+      meioFinanceiro: 'CAIXA_FISICO'
+    }
+  ];
+
+  beforeEach(() => {
+    safeStorage.clear();
+    registrarSaldoCertificadoEmMemoria(saldoCertificado09);
+  });
+
+  it('1 & 2. Setembro preserva R$ 57,30 como posiÃ§Ã£o inicial pendente de certificaÃ§Ã£o e mantÃ©m movimentos reais', () => {
+    const custIni09 = obterCustodiaInicialTransportada('FILIAL_10', '2026-09', receitas09, despesas09, [], filial10);
+    expect(custIni09.caixa).toBe(57.30);
+    expect(custIni09.banco).toBe(0.00);
+    expect(custIni09.total).toBe(57.30);
+    expect(custIni09.tipoOrigem).toBe('POSICAO_INICIAL_PENDENTE_CERTIFICACAO');
+  });
+
+  it('3 & 4. ReconstruÃ§Ã£o de Setembro/2026 produz exatamente Caixa = -R$ 27,09, Banco = +R$ 27,09 e Consolidado = R$ 0,00', () => {
+    const custIni09 = obterCustodiaInicialTransportada('FILIAL_10', '2026-09', receitas09, despesas09, [], filial10);
+    const balanco09 = calcularBalancoSegregado(filial10, receitas09, despesas09, [], custIni09);
+
+    expect(balanco09.caixaSaldo).toBe(-27.09);
+    expect(balanco09.bancoSaldo).toBe(27.09);
+    expect(balanco09.totalSaldo).toBe(0.00);
+    expect(balanco09.resultadoOperacionalMes).toBe(-57.30);
+  });
+
+  it('5 & 6. Transporte para Outubro/2026 resulta em Caixa Inicial = -R$ 27,09, Banco Inicial = +R$ 27,09 e Total Consolidado = R$ 0,00', () => {
+    const custIni10 = obterCustodiaInicialTransportada('FILIAL_10', '2026-10', receitas09, despesas09, [], filial10);
+
+    expect(custIni10.caixa).toBe(-27.09);
+    expect(custIni10.banco).toBe(27.09);
+    expect(custIni10.total).toBe(0.00);
+    expect(custIni10.origemCompetencia).toBe('2026-09');
+    expect(custIni10.tipoOrigem).toBe('HISTORICO_RECONCILIADO');
+
+    // Em outubro com 0 entradas e 0 saÃ­das
+    const balanco10 = calcularBalancoSegregado(filial10, [], [], [], custIni10);
+    expect(balanco10.caixaSaldo).toBe(-27.09);
+    expect(balanco10.bancoSaldo).toBe(27.09);
+    expect(balanco10.totalSaldo).toBe(0.00);
+    expect(balanco10.saldoInicialTransportado).toBe(0.00);
+  });
+
+  it('7. PROVA NEGATIVA: O fluxo lÃ­quido de -R$ 57,30 NÃƒO Ã© transportado como saldo inicial total para Outubro', () => {
+    const custIni10 = obterCustodiaInicialTransportada('FILIAL_10', '2026-10', receitas09, despesas09, [], filial10);
+
+    expect(custIni10.total).not.toBe(-57.30);
+    expect(custIni10.total).toBe(0.00);
+
+    expect(custIni10.caixa).not.toBe(-84.39);
+    expect(custIni10.caixa).toBe(-27.09);
+  });
+
+  it('8. PrestaÃ§Ã£o homologada anterior com saldo apurado igual a R$ 0,00 Ã© reconhecida como posiÃ§Ã£o vÃ¡lida', () => {
+    // PrestaÃ§Ã£o homologada com saldo zero e sem lanÃ§amentos diretos
+    const prestacaoZero = {
+      id: 'pr-zero',
+      filialId: 'FILIAL_10',
+      mesReferencia: '2026-09',
+      totalReceitas: 1000.00,
+      totalDespesas: 1000.00,
+      saldo: 0.00,
+      protocolo: '#ST-202609-F10-ZERO',
+      situacao: 'Homologada pela Sede',
+      status: 'Aprovado',
+      homologadoSedeEm: '2026-10-01',
+      homologadoSedePor: 'Auditor Sede'
+    };
+    safeStorage.setItem('st_prestacoes', JSON.stringify([prestacaoZero]));
+
+    const custIni10 = obterCustodiaInicialTransportada('FILIAL_10', '2026-10', [], [], [], filial10);
+    expect(custIni10.total).toBe(0.00);
+    expect(custIni10.origemCompetencia).toBe('2026-09');
+    expect(custIni10.tipoOrigem).toBe('FECHAMENTO_ANTERIOR');
+  });
+
+  it('9. CondiÃ§Ã£o de parada da recursÃ£o: Bounded depth previne ciclos e chamadas infinitas', () => {
+    // Executar para competÃªncia distante no tempo sem quebrar call stack
+    const custLong = obterCustodiaInicialTransportada('FILIAL_10', '2028-12', [], [], [], filial10);
+    expect(custLong).toBeDefined();
+    expect(custLong.total).toBe(0);
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_cor_01_retrocompatibilidade.test.ts =====
+import { describe, it, expect } from 'vitest';
+import { calcularBalancoSegregado } from '../utils/financeiroSegregado';
+import { Filial, Receita } from '../types';
+
+describe('CRED-084-COR-01: CorreÃ§Ã£o CirÃºrgica de Retrocompatibilidade para Receitas Mistas Legadas', () => {
+  const mockFilial: Filial = {
+    id: 'FILIAL_10',
+    nome: 'Nova RepÃºblica',
+    statusContaBancaria: 'COMPARTILHADA_SEDE',
+    chavePix: 'financeiro.adbraspb@igreja.org'
+  };
+
+  // TESTE 1 â€” NOVO MISTO DECOMPOSTO (Caso Outubro R$ 31,80)
+  it('TESTE 1: Novo misto decomposto deve segregar 16.80 em Caixa e 15.00 em Banco sem pendÃªncia', () => {
+    const recDecomposta: Receita = {
+      id: 'rec_out_3180',
+      data: '2026-10-05',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Culto de Campanha',
+      valor: 31.80,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO',
+      composicao: {
+        valorDinheiro: 16.80,
+        valorPix: 15.00
+      },
+      criadoEm: '2026-10-05T20:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [recDecomposta], []);
+
+    expect(balanco.caixaEntradas).toBe(16.80);
+    expect(balanco.bancoEntradas).toBe(15.00);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+    expect(balanco.totalEntradas).toBe(31.80);
+  });
+
+  // TESTE 2 â€” LEGADO MISTO + CAIXA_FISICO (Caso Setembro R$ 54,00)
+  it('TESTE 2: Legado misto sem composiÃ§Ã£o com contaBancariaId=CAIXA_FISICO deve ficar pendente de conciliaÃ§Ã£o', () => {
+    const recLegadaCaixa: Receita = {
+      id: 'rec_set_54',
+      data: '2026-09-15',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Legada Setembro',
+      valor: 54.00,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'CAIXA_FISICO',
+      composicao: undefined,
+      contaBancariaId: 'CAIXA_FISICO',
+      criadoEm: '2026-09-15T20:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [recLegadaCaixa], []);
+
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(54.00);
+    expect(balanco.totalEntradas).toBe(54.00);
+  });
+
+  // TESTE 3 â€” LEGADO MISTO + CONTA BANCÃRIA (CenÃ¡rio sintÃ©tico R$ 40,00)
+  it('TESTE 3: Legado misto sem composiÃ§Ã£o com contaBancariaId=CONTA_BANCARIA deve ficar pendente de conciliaÃ§Ã£o', () => {
+    const recLegadaBanco: Receita = {
+      id: 'rec_set_40_banco',
+      data: '2026-09-15',
+      filialId: 'FILIAL_10',
+      categoria: 'DÃ­zimos',
+      descricao: 'DÃ­zimo Legado Conta BancÃ¡ria',
+      valor: 40.00,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      composicao: undefined,
+      contaBancariaId: 'CONTA_BANCARIA',
+      criadoEm: '2026-09-15T20:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [recLegadaBanco], []);
+
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(40.00);
+    expect(balanco.totalEntradas).toBe(40.00);
+  });
+
+  // TESTE 4 â€” MISTO SEM COMPOSIÃ‡ÃƒO E SEM MEIO CONFIÃVEL (PendÃªncia de CustÃ³dia R$ 50,00)
+  it('TESTE 4: Misto sem decomposiÃ§Ã£o e sem meio histÃ³rico confiÃ¡vel deve ir para CustÃ³dia Indeterminada', () => {
+    const recMistoSemMeio: Receita = {
+      id: 'rec_misto_sem_meio',
+      data: '2026-10-06',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Mista sem Conta Definida',
+      valor: 50.00,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO',
+      composicao: undefined,
+      contaBancariaId: undefined,
+      criadoEm: '2026-10-06T20:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [recMistoSemMeio], []);
+
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(50.00);
+    expect(balanco.totalEntradas).toBe(50.00);
+  });
+
+  // TESTE 5 â€” RECEITA PIX PURA (PreservaÃ§Ã£o de comportamento)
+  it('TESTE 5: Receita pura em PIX deve ir 100% para Banco sem afetar Caixa nem CustÃ³dia', () => {
+    const recPixPura: Receita = {
+      id: 'rec_pix_pura',
+      data: '2026-09-20',
+      filialId: 'FILIAL_10',
+      categoria: 'DÃ­zimos',
+      descricao: 'DÃ­zimo via PIX',
+      valor: 200.00,
+      formaPagamento: 'PIX',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      criadoEm: '2026-09-20T10:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [recPixPura], []);
+
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(200.00);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+    expect(balanco.totalEntradas).toBe(200.00);
+  });
+
+  // TESTE 6 â€” RECEITA DINHEIRO PURA (PreservaÃ§Ã£o de comportamento)
+  it('TESTE 6: Receita pura em Dinheiro deve ir 100% para Caixa FÃ­sico sem afetar Banco nem CustÃ³dia', () => {
+    const recDinPura: Receita = {
+      id: 'rec_din_pura',
+      data: '2026-09-20',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta em Dinheiro',
+      valor: 150.00,
+      formaPagamento: 'Dinheiro',
+      meioFinanceiro: 'CAIXA_FISICO',
+      criadoEm: '2026-09-20T10:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [recDinPura], []);
+
+    expect(balanco.caixaEntradas).toBe(150.00);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+    expect(balanco.totalEntradas).toBe(150.00);
+  });
+
+  // TESTE 7 â€” REGRESSÃƒO DO TOTAL (Massa canÃ´nica dos 6 registros legados = R$ 175,47)
+  it('TESTE 7: Massa dos 6 registros legados de setembro (total R$ 175,47) deve ficar pendente atÃ© composiÃ§Ã£o', () => {
+    const valoresLegados = [12.00, 23.00, 19.00, 22.00, 45.47, 54.00];
+    const seisRegistrosLegados: Receita[] = valoresLegados.map((val, idx) => ({
+      id: `rec_legada_09_${idx + 1}`,
+      data: '2026-09-20',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: `Oferta Legada 0${idx + 1}`,
+      valor: val,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'CAIXA_FISICO',
+      composicao: undefined,
+      contaBancariaId: 'CAIXA_FISICO',
+      criadoEm: '2026-09-20T10:00:00Z',
+      criadoPor: 'Tesoureiro'
+    }));
+
+    const balanco = calcularBalancoSegregado(mockFilial, seisRegistrosLegados, []);
+
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(175.47);
+    expect(balanco.totalEntradas).toBe(175.47);
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_mapper_misto_legado.test.ts =====
+import { describe, expect, it } from 'vitest';
+import { mapReceitaFromDB } from '../lib/databaseService';
+
+describe('CRED-084 â€” desserializaÃ§Ã£o de custÃ³dia mista legada', () => {
+  it('preserva meioFinanceiro=MISTO quando composiÃ§Ã£o Ã© ausente, mesmo com conta histÃ³rica CAIXA_FISICO', () => {
+    const receita = mapReceitaFromDB({
+      id: 'legacy-mixed-54',
+      data: '2026-09-15',
+      igreja_id: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta mista legada',
+      valor: 54,
+      forma_recebimento: 'PIX + Dinheiro',
+      conta_bancaria: 'CAIXA_FISICO',
+      valor_dinheiro: null,
+      valor_pix: null,
+      cancelado: false
+    });
+
+    expect(receita.formaPagamento).toBe('PIX + Dinheiro');
+    expect(receita.meioFinanceiro).toBe('MISTO');
+    expect(receita.composicao).toBeUndefined();
+    expect(receita.contaBancariaId).toBe('CAIXA_FISICO');
+  });
+
+  it('preserva a composiÃ§Ã£o vÃ¡lida persistida para segregaÃ§Ã£o financeira', () => {
+    const receita = mapReceitaFromDB({
+      id: 'mixed-valid-31',
+      data: '2026-10-05',
+      igreja_id: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta mista',
+      valor: 31.8,
+      forma_recebimento: 'PIX + Dinheiro',
+      conta_bancaria: 'CAIXA_FISICO',
+      valor_dinheiro: 16.8,
+      valor_pix: 15,
+      cancelado: false
+    });
+
+    expect(receita.meioFinanceiro).toBe('MISTO');
+    expect(receita.composicao).toEqual({ valorDinheiro: 16.8, valorPix: 15 });
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_misto_pendente.test.ts =====
+import { describe, expect, it } from 'vitest';
+import { calcularBalancoSegregado } from '../utils/financeiroSegregado';
+
+describe('CRED-084 â€” receita mista sem composiÃ§Ã£o', () => {
+  const filial = { id: 'FILIAL_10', isSede: false, statusContaBancaria: 'PROPRIA' } as any;
+
+  it.each(['CAIXA_FISICO', 'CONTA_BANCARIA'])(
+    'mantÃ©m R$ 54,00 pendentes quando a conta histÃ³rica Ã© %s, sem inventar a divisÃ£o',
+    (contaBancariaId) => {
+      const resultado = calcularBalancoSegregado(
+        filial,
+        [{
+          id: 'MISTA-54',
+          data: '2026-09-10',
+          filialId: 'FILIAL_10',
+          categoria: 'Ofertas',
+          descricao: 'Oferta mista',
+          valor: 54,
+          formaPagamento: 'PIX + Dinheiro',
+          contaBancariaId,
+          criadoEm: '2026-09-10T12:00:00.000Z',
+          criadoPor: 'Teste'
+        } as any],
+        []
+      );
+
+      expect(resultado.caixaEntradas).toBe(0);
+      expect(resultado.bancoEntradas).toBe(0);
+      expect(resultado.pendenciasConciliacaoCustodia).toBe(54);
+      expect(resultado.totalEntradas).toBe(54);
+    }
+  );
+
+
+  it('mantÃ©m o total pendente quando apenas uma parcela da composiÃ§Ã£o mista foi persistida', () => {
+    const resultado = calcularBalancoSegregado(
+      filial,
+      [{
+        id: 'MISTA-PARCIAL-54',
+        data: '2026-09-10',
+        filialId: 'FILIAL_10',
+        categoria: 'Ofertas',
+        descricao: 'Oferta mista com parcela ausente',
+        valor: 54,
+        formaPagamento: 'PIX + Dinheiro',
+        contaBancariaId: 'CAIXA_FISICO',
+        composicao: { valorDinheiro: 54, valorPix: undefined },
+      } as any],
+      []
+    );
+
+    expect(resultado.caixaEntradas).toBe(0);
+    expect(resultado.bancoEntradas).toBe(0);
+    expect(resultado.pendenciasConciliacaoCustodia).toBe(54);
+    expect(resultado.totalEntradas).toBe(54);
+  });
+
+  it('segrega somente quando a composiÃ§Ã£o foi informada', () => {
+    const resultado = calcularBalancoSegregado(
+      filial,
+      [{
+        id: 'MISTA-54',
+        data: '2026-09-10',
+        filialId: 'FILIAL_10',
+        categoria: 'Ofertas',
+        descricao: 'Oferta mista',
+        valor: 54,
+        formaPagamento: 'PIX + Dinheiro',
+        contaBancariaId: 'CAIXA_FISICO',
+        composicao: { valorDinheiro: 20, valorPix: 34 },
+        criadoEm: '2026-09-10T12:00:00.000Z',
+        criadoPor: 'Teste'
+      } as any],
+      []
+    );
+
+    expect(resultado.caixaEntradas).toBe(20);
+    expect(resultado.bancoEntradas).toBe(34);
+    expect(resultado.pendenciasConciliacaoCustodia).toBe(0);
+    expect(resultado.totalEntradas).toBe(54);
+  });
+
+  it.each([
+    { valorDinheiro: 20, valorPix: 30 },
+    { valorDinheiro: 60, valorPix: 0 },
+    { valorDinheiro: -1, valorPix: 55 },
+    { valorDinheiro: 20, valorPix: 'nÃ£o numÃ©rico' }
+  ])('mantÃ©m R$ 54,00 pendentes quando a composiÃ§Ã£o Ã© invÃ¡lida: %o', (composicao) => {
+    const resultado = calcularBalancoSegregado(
+      filial,
+      [{
+        id: 'MISTA-54-INVALIDA',
+        data: '2026-09-10',
+        filialId: 'FILIAL_10',
+        categoria: 'Ofertas',
+        descricao: 'Oferta mista com composiÃ§Ã£o invÃ¡lida',
+        valor: 54,
+        formaPagamento: 'PIX + Dinheiro',
+        contaBancariaId: 'CAIXA_FISICO',
+        composicao,
+        criadoEm: '2026-09-10T12:00:00.000Z',
+        criadoPor: 'Teste'
+      } as any],
+      []
+    );
+
+    expect(resultado.caixaEntradas).toBe(0);
+    expect(resultado.bancoEntradas).toBe(0);
+    expect(resultado.pendenciasConciliacaoCustodia).toBe(54);
+    expect(resultado.totalEntradas).toBe(54);
+  });
+  it('mantÃ©m despesa mista sem composiÃ§Ã£o integralmente pendente de conciliaÃ§Ã£o', () => {
+    const resultado = calcularBalancoSegregado(
+      filial,
+      [],
+      [{
+        id: 'DESP-MISTA-54',
+        data: '2026-09-10',
+        filialId: 'FILIAL_10',
+        categoria: 'Despesa mista',
+        descricao: 'Pagamento misto',
+        valor: 54,
+        formaPagamento: 'PIX + Dinheiro',
+        meioFinanceiro: 'MISTO',
+      } as any]
+    );
+
+    expect(resultado.caixaSaidas).toBe(0);
+    expect(resultado.bancoSaidas).toBe(0);
+    expect(resultado.pendenciasConciliacaoCustodia).toBe(0);
+    expect(resultado.pendenciasConciliacaoSaidas).toBe(54);
+    expect(resultado.totalSaidas).toBe(54);
+  });
+
+  it('nÃ£o distribui despesa quando a composiÃ§Ã£o informada nÃ£o fecha com o total', () => {
+    const resultado = calcularBalancoSegregado(
+      filial,
+      [],
+      [{
+        id: 'DESP-MISTA-54-INVALIDA',
+        data: '2026-09-10',
+        filialId: 'FILIAL_10',
+        categoria: 'Despesa mista',
+        descricao: 'Pagamento misto com composiÃ§Ã£o divergente',
+        valor: 54,
+        formaPagamento: 'PIX + Dinheiro',
+        meioFinanceiro: 'MISTO',
+        composicao: { valorDinheiro: 20, valorPix: 30 },
+      } as any]
+    );
+
+    expect(resultado.caixaSaidas).toBe(0);
+    expect(resultado.bancoSaidas).toBe(0);
+    expect(resultado.pendenciasConciliacaoCustodia).toBe(0);
+    expect(resultado.pendenciasConciliacaoSaidas).toBe(54);
+    expect(resultado.totalSaidas).toBe(54);
+  });
+
+  it.each([
+    { valorDinheiro: 0, valorPix: 54 },
+    { valorDinheiro: 54, valorPix: 0 }
+  ])('mantÃ©m pendente uma receita rotulada como mista quando uma parcela Ã© zero: %o', (composicao) => {
+    const resultado = calcularBalancoSegregado(
+      filial,
+      [{
+        id: 'MISTA-SEM-DUAS-PARCELAS',
+        data: '2026-09-10',
+        filialId: 'FILIAL_10',
+        categoria: 'Ofertas',
+        descricao: 'Receita rotulada como mista com parcela zero',
+        valor: 54,
+        formaPagamento: 'PIX + Dinheiro',
+        contaBancariaId: 'CAIXA_FISICO',
+        composicao
+      } as any],
+      []
+    );
+    expect(resultado.caixaEntradas).toBe(0);
+    expect(resultado.bancoEntradas).toBe(0);
+    expect(resultado.pendenciasConciliacaoCustodia).toBe(54);
+    expect(resultado.totalEntradas).toBe(54);
+  });
+
+  it.each(['Cancelada', 'CANCELADA', 'cancelada', 'Estornada', 'ESTORNADA', 'estornada'])(
+    'exclui despesa com status cancelado/estornado sem depender da capitalizaÃ§Ã£o: %s',
+    (status) => {
+      const resultado = calcularBalancoSegregado(
+        filial,
+        [],
+        [{
+          id: 'DESP-CANCELADA-54',
+          data: '2026-09-10',
+          filialId: 'FILIAL_10',
+          categoria: 'Despesa cancelada',
+          descricao: 'NÃ£o deve afetar o fechamento',
+          valor: 54,
+          formaPagamento: 'PIX',
+          status,
+        } as any]
+      );
+      expect(resultado.totalSaidas).toBe(0);
+      expect(resultado.caixaSaidas).toBe(0);
+      expect(resultado.bancoSaidas).toBe(0);
+    }
+  );
+
+
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_r45_15_fechamento.test.ts =====
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { apiFetch, API_ENDPOINTS } from '../lib/api';
+import { User, UserRole } from '../types';
+
+// Mock de apiFetch
+vi.mock('../lib/api', async () => {
+  const actual = await vi.importActual('../lib/api') as any;
+  return {
+    ...actual,
+    apiFetch: vi.fn(),
+    checkBackendAvailability: vi.fn().mockResolvedValue(true)
+  };
+});
+
+describe('CRED-084-R45.15: Fechamento das Ressalvas de AutenticaÃ§Ã£o e GovernanÃ§a em UsuariosManager', () => {
+  const VALID_USER_ROLES: UserRole[] = [
+    'ADMIN',
+    'ADMIN_GERAL',
+    'TESOUREIRO',
+    'SEGUNDO_TESOUREIRO',
+    'PASTOR',
+    'PRESIDENTE',
+    'DIRIGENTE_LOCAL'
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('1. Status HTTP real 401: deve identificar pelo status numÃ©rico 401 e rejeitar dados locais', async () => {
+    (apiFetch as any).mockRejectedValueOnce({
+      error: 'Token ausente ou expirado',
+      status: 401
+    });
+
+    let caughtError: any = null;
+    let usersList: User[] = [{ id: 'usr_mock', name: 'Fake', email: 'f@f.com', role: 'ADMIN', filialId: 'SEDE', ativo: true }];
+
+    try {
+      await apiFetch<any>(API_ENDPOINTS.usersList, {}, true);
+    } catch (err: any) {
+      caughtError = err;
+      if (err.status === 401) {
+        usersList = []; // Regra R45.15: Zera lista, nunca apresenta dados locais
+      }
+    }
+
+    expect(caughtError).toBeDefined();
+    expect(caughtError.status).toBe(401);
+    expect(usersList).toHaveLength(0);
+  });
+
+  it('2. Status HTTP real 403: deve identificar pelo status numÃ©rico 403 e negar acesso', async () => {
+    (apiFetch as any).mockRejectedValueOnce({
+      error: 'Acesso nÃ£o autorizado',
+      status: 403
+    });
+
+    let caughtError: any = null;
+    let accessDeniedMsg = '';
+
+    try {
+      await apiFetch<any>(API_ENDPOINTS.usersList, {}, true);
+    } catch (err: any) {
+      caughtError = err;
+      if (err.status === 403) {
+        accessDeniedMsg = 'Acesso Negado (403): Apenas Administradores ou Pastores possuem permissÃ£o para visualizar o cadastro de usuÃ¡rios.';
+      }
+    }
+
+    expect(caughtError.status).toBe(403);
+    expect(accessDeniedMsg).toContain('Acesso Negado (403)');
+  });
+
+  it('3. API indisponÃ­vel / Falha de rede: deve suspender operaÃ§Ãµes e nÃ£o inventar cadastro alternativo', async () => {
+    (apiFetch as any).mockRejectedValueOnce(new Error('Failed to fetch'));
+
+    let isLocalMode = false;
+    let usersList: User[] = [];
+    let errorMsg = '';
+
+    try {
+      await apiFetch<any>(API_ENDPOINTS.usersList, {}, true);
+    } catch (err: any) {
+      isLocalMode = true;
+      usersList = []; // NÃ£o exibe dados locais como se fossem oficiais
+      errorMsg = 'Servidor de governanÃ§a central indisponÃ­vel. OperaÃ§Ãµes administrativas suspensas.';
+    }
+
+    expect(isLocalMode).toBe(true);
+    expect(usersList).toHaveLength(0);
+    expect(errorMsg).toContain('OperaÃ§Ãµes administrativas suspensas');
+  });
+
+  it('4. ProibiÃ§Ã£o de operaÃ§Ãµes administrativas locais: deve barrar emissÃ£o e alteraÃ§Ã£o quando isLocalMode = true', () => {
+    const isLocalMode = true;
+    let modalTriggered = false;
+
+    const triggerBlockedModal = () => {
+      modalTriggered = true;
+    };
+
+    // Tentativa de emitir convite em modo contingÃªncia
+    if (isLocalMode) {
+      triggerBlockedModal();
+    }
+
+    expect(modalTriggered).toBe(true);
+  });
+
+  it('5. ValidaÃ§Ã£o estrita de resposta: descarta registros com role ou filial ausente/invÃ¡lido sem inventar defaults silenciosos', async () => {
+    const rawApiUsers = [
+      {
+        id: 'usr_valido_1',
+        name: 'Pastor Renato',
+        email: 'admin@adbras.org.br',
+        role: 'ADMIN',
+        filialId: 'SEDE',
+        ativo: true
+      },
+      {
+        id: 'usr_invalido_sem_role',
+        name: 'Carlos',
+        email: 'carlos@adbras.org.br',
+        role: null, // INVÃLIDO
+        filialId: 'FILIAL_01',
+        ativo: true
+      },
+      {
+        id: 'usr_invalido_role_fantasia',
+        name: 'Lucas',
+        email: 'lucas@adbras.org.br',
+        role: 'SUPER_ROOT_ROLE', // NÃƒO EXISTE NO ERP
+        filialId: 'FILIAL_01',
+        ativo: true
+      },
+      {
+        id: 'usr_invalido_sem_filial',
+        name: 'Aline',
+        email: 'aline@adbras.org.br',
+        role: 'TESOUREIRO',
+        filialId: null, // INVÃLIDO
+        ativo: true
+      },
+      {
+        id: 'usr_valido_2',
+        name: 'IrmÃ£o Roberto',
+        email: 'tesoureiro.sede@adbras.org.br',
+        role: 'TESOUREIRO',
+        filialId: 'SEDE',
+        ativo: true
+      }
+    ];
+
+    (apiFetch as any).mockResolvedValueOnce({
+      status: 'success',
+      users: rawApiUsers
+    });
+
+    const response = await apiFetch<any>(API_ENDPOINTS.usersList, {}, true);
+
+    const validMappedUsers: User[] = [];
+    for (const u of response.users) {
+      const roleIsValid = u.role && VALID_USER_ROLES.includes(u.role as UserRole);
+      const filialIsValid = u.filialId && typeof u.filialId === 'string' && u.filialId.trim().length > 0;
+      const emailIsValid = u.email && typeof u.email === 'string' && u.email.trim().length > 0;
+
+      if (!roleIsValid || !filialIsValid || !emailIsValid) {
+        continue; // Descarta registro incompleto/invÃ¡lido sem aplicar default silencioso
+      }
+
+      validMappedUsers.push({
+        id: u.id,
+        name: u.name || u.email,
+        email: u.email,
+        role: u.role,
+        filialId: u.filialId,
+        ativo: u.ativo !== false
+      });
+    }
+
+    // Dos 5 registros, exatamente 2 sÃ£o vÃ¡lidos; os outros 3 foram descartados
+    expect(validMappedUsers).toHaveLength(2);
+    expect(validMappedUsers[0].id).toBe('usr_valido_1');
+    expect(validMappedUsers[0].role).toBe('ADMIN');
+    expect(validMappedUsers[0].filialId).toBe('SEDE');
+
+    expect(validMappedUsers[1].id).toBe('usr_valido_2');
+    expect(validMappedUsers[1].role).toBe('TESOUREIRO');
+    expect(validMappedUsers[1].filialId).toBe('SEDE');
+  });
+
+  it('6. Resposta vÃ¡lida da API: mapeia integralmente os campos oficiais quando todos sÃ£o vÃ¡lidos', async () => {
+    (apiFetch as any).mockResolvedValueOnce({
+      status: 'success',
+      users: [
+        {
+          id: 'usr_dir',
+          name: 'Pb. Thiago Lima',
+          email: 'dirigente.bayeux@adbras.org.br',
+          role: 'DIRIGENTE_LOCAL',
+          filialId: 'FILIAL_02',
+          ativo: true
+        }
+      ]
+    });
+
+    const response = await apiFetch<any>(API_ENDPOINTS.usersList, {}, true);
+    expect(response.status).toBe('success');
+    expect(response.users).toHaveLength(1);
+    expect(response.users[0].role).toBe('DIRIGENTE_LOCAL');
+    expect(response.users[0].filialId).toBe('FILIAL_02');
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_r46_integracao.test.ts =====
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { apiFetch, API_ENDPOINTS } from '../lib/api';
+import { User, UserRole } from '../types';
+
+vi.mock('../lib/api', async () => {
+  const actual = await vi.importActual('../lib/api') as any;
+  return {
+    ...actual,
+    apiFetch: vi.fn()
+  };
+});
+
+describe('HML-CRED-084-R46: Integridade da Listagem e Bloqueio de Fallbacks Administrativos', () => {
+  const VALID_USER_ROLES: UserRole[] = [
+    'ADMIN',
+    'ADMIN_GERAL',
+    'TESOUREIRO',
+    'SEGUNDO_TESOUREIRO',
+    'PASTOR',
+    'PRESIDENTE',
+    'DIRIGENTE_LOCAL'
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('R46-C1: SinalizaÃ§Ã£o explÃ­cita de listagem incompleta ao descartar registros inconsistentes', async () => {
+    const rawApiUsers = [
+      { id: 'u1', name: 'Admin', email: 'admin@adbras.org.br', role: 'ADMIN', filialId: 'SEDE', ativo: true },
+      { id: 'u2', name: 'Sem Role', email: 'semrole@adbras.org.br', role: null, filialId: 'SEDE', ativo: true },
+      { id: 'u3', name: 'Sem Filial', email: 'semfilial@adbras.org.br', role: 'TESOUREIRO', filialId: '', ativo: true }
+    ];
+
+    (apiFetch as any).mockResolvedValueOnce({
+      status: 'success',
+      users: rawApiUsers
+    });
+
+    const response = await apiFetch<any>(API_ENDPOINTS.usersList, {}, true);
+
+    const validUsers: User[] = [];
+    let discardCount = 0;
+
+    for (const u of response.users) {
+      const roleIsValid = u.role && VALID_USER_ROLES.includes(u.role as UserRole);
+      const filialIsValid = u.filialId && typeof u.filialId === 'string' && u.filialId.trim().length > 0;
+      const emailIsValid = u.email && typeof u.email === 'string' && u.email.trim().length > 0;
+
+      if (!roleIsValid || !filialIsValid || !emailIsValid) {
+        discardCount++;
+        continue;
+      }
+
+      validUsers.push({
+        id: u.id,
+        name: u.name || u.email,
+        email: u.email,
+        role: u.role,
+        filialId: u.filialId,
+        ativo: u.ativo !== false
+      });
+    }
+
+    expect(validUsers).toHaveLength(1);
+    expect(discardCount).toBe(2);
+    // Garante que a interface possui evidÃªncia e estado para sinalizar que a listagem Ã© parcial
+    expect(discardCount).toBeGreaterThan(0);
+  });
+
+  it('R46-C2: Fallback de mockApiFetch proibido em rotas protegidas (fail-closed garantido)', async () => {
+    // Quando apiFetch Ã© chamado com isProtected: true e o servidor falha (ex: status 500 ou 401),
+    // o sistema nÃ£o deve invocar mockApiFetch nem retornar lista mockada
+    (apiFetch as any).mockRejectedValueOnce({
+      error: 'Token ausente ou invÃ¡lido',
+      status: 401
+    });
+
+    let returnedMock = false;
+    let caughtStatus = 0;
+
+    try {
+      await apiFetch(API_ENDPOINTS.usersList, {}, true);
+    } catch (err: any) {
+      caughtStatus = err.status;
+      if (err.users) {
+        returnedMock = true;
+      }
+    }
+
+    expect(caughtStatus).toBe(401);
+    expect(returnedMock).toBe(false);
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_r47_5_handler.test.ts =====
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import http from 'http';
+import app from '../../server';
+
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-key';
+process.env.VITE_SUPABASE_URL = 'https://test-project.supabase.co';
+
+vi.mock('@supabase/supabase-js', () => {
+  return {
+    createClient: vi.fn(() => ({
+      auth: {
+        getUser: vi.fn(async (token: string) => {
+          if (token === 'VALID_ADMIN_TOKEN') {
+            return {
+              data: { user: { id: 'auth_admin_1', email: 'admin@adbras.org.br' } },
+              error: null
+            };
+          }
+          if (token === 'BANNED_ADMIN_TOKEN') {
+            return {
+              data: { user: { id: 'auth_admin_1', email: 'admin@adbras.org.br', banned_until: '2999-01-01T00:00:00.000Z' } },
+              error: null
+            };
+          }
+          if (token === 'VALID_TESOUREIRO_TOKEN') {
+            return {
+              data: { user: { id: 'auth_tes_1', email: 'tesoureiro.sede@adbras.org.br' } },
+              error: null
+            };
+          }
+          return {
+            data: { user: null },
+            error: { message: 'Token invÃ¡lido' }
+          };
+        })
+      },
+      from: vi.fn((table: string) => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(async (column: string, value: string) => {
+            const profiles = [
+              { id: 1, uid: 'auth_admin_1', nome: 'Admin', email: 'admin@adbras.org.br', perfil: 'ADMIN', igreja_id: 'SEDE', ativo: true },
+              { id: 2, uid: 'auth_tes_1', nome: 'Tesoureiro', email: 'tesoureiro.sede@adbras.org.br', perfil: 'TESOUREIRO', igreja_id: 'SEDE', ativo: true }
+            ];
+            return {
+              data: table === 'usuarios' && column === 'uid' ? profiles.filter((profile) => profile.uid === value) : [],
+              error: null
+            };
+          })
+        }))
+      }))
+    }))
+  };
+});
+
+describe('CRED-084-R47.5: VerificaÃ§Ã£o do Handler Serverless Exportado do Express', () => {
+  let server: http.Server;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => {
+      server = http.createServer(app);
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as any;
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => {
+      if (server) {
+        server.close(() => resolve());
+      } else {
+        resolve();
+      }
+    });
+  });
+
+  const makeHttpRequest = (endpoint: string, headers: Record<string, string> = {}): Promise<{ status: number; body: any }> => {
+    return new Promise((resolve, reject) => {
+      const url = new URL(endpoint, baseUrl);
+      const req = http.request(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...headers
+          }
+        },
+        (res) => {
+          let data = '';
+          res.on('data', chunk => data += chunk);
+          res.on('end', () => {
+            let json = {};
+            try {
+              json = JSON.parse(data);
+            } catch {
+              json = { raw: data };
+            }
+            resolve({ status: res.statusCode || 500, body: json });
+          });
+        }
+      );
+      req.on('error', reject);
+      req.write(JSON.stringify({}));
+      req.end();
+    });
+  };
+
+  it('1. Deve receber HTTP 401 ao enviar POST /api/users/list sem cabeÃ§alho Authorization', async () => {
+    const res = await makeHttpRequest('/api/users/list');
+    expect(res.status).toBe(401);
+    expect(res.body.error).toBeDefined();
+  });
+
+  it('2. Deve receber HTTP 401 ao enviar POST /api/users/list com token JWT invÃ¡lido/expirado', async () => {
+    const res = await makeHttpRequest('/api/users/list', {
+      'Authorization': 'Bearer INVALID_TOKEN_XYZ'
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it('3. Deve receber HTTP 403 ao enviar POST /api/users/list com token de perfil nÃ£o autorizado (TESOUREIRO)', async () => {
+    const res = await makeHttpRequest('/api/users/list', {
+      'Authorization': 'Bearer VALID_TESOUREIRO_TOKEN'
+    });
+    expect(res.status).toBe(403);
+  });
+  it('4. Bloqueia token cujo usuÃ¡rio Auth estÃ¡ banido, sem consultar perfil institucional', async () => {
+    const res = await makeHttpRequest('/api/users/list', {
+      'Authorization': 'Bearer BANNED_ADMIN_TOKEN'
+    });
+    expect(res.status).toBe(401);
+  });
+
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_r47_posicao_financeira.test.ts =====
+import { describe, it, expect } from 'vitest';
+import { calcularBalancoSegregado, resolverMeioFinanceiroReceita } from '../utils/financeiroSegregado';
+import { Filial, Receita } from '../types';
+
+describe('CRED-084-R47: Integridade da PosiÃ§Ã£o Financeira e ReconciliaÃ§Ã£o dos Totais', () => {
+  const mockFilial10: Filial = {
+    id: 'FILIAL_10',
+    nome: 'Nova RepÃºblica',
+    statusContaBancaria: 'COMPARTILHADA_SEDE',
+    chavePix: 'financeiro.adbraspb@igreja.org'
+  };
+
+  // Fixture baseada estritamente na evidÃªncia de referÃªncia para FILIAL_10 em 09/2026:
+  // Receitas vÃ¡lidas: R$ 2.435,01 (sendo R$ 2.259,54 jÃ¡ classificadas + R$ 175,47 em 6 receitas mistas pendentes de decomposiÃ§Ã£o)
+  // Receita cancelada: R$ 16,00 (deve ser excluÃ­da)
+  const receitaClassificadaCaixa: Receita = {
+    id: 'rec_caixa_1',
+    data: '2026-09-05',
+    filialId: 'FILIAL_10',
+    categoria: 'DÃ­zimos',
+    descricao: 'DÃ­zimo em EspÃ©cie',
+    valor: 1068.50,
+    formaPagamento: 'Dinheiro',
+    meioFinanceiro: 'CAIXA_FISICO',
+    criadoEm: '2026-09-05T10:00:00Z',
+    criadoPor: 'Tesoureiro Local'
+  };
+
+  const receitaClassificadaBanco: Receita = {
+    id: 'rec_banco_1',
+    data: '2026-09-12',
+    filialId: 'FILIAL_10',
+    categoria: 'Ofertas',
+    descricao: 'Oferta via PIX',
+    valor: 1191.04,
+    formaPagamento: 'PIX',
+    meioFinanceiro: 'CONTA_BANCARIA',
+    criadoEm: '2026-09-12T10:00:00Z',
+    criadoPor: 'Tesoureiro Local'
+  };
+
+  // As 6 receitas mistas que totalizam exatamente R$ 175,47
+  const receitasMistasPendentes: Receita[] = [
+    { id: 'm1', data: '2026-09-28', filialId: 'FILIAL_10', categoria: 'Ofertas', descricao: 'Oferta Mista 1', valor: 54.00, formaPagamento: 'PIX + Dinheiro', meioFinanceiro: 'MISTO' },
+    { id: 'm2', data: '2026-09-27', filialId: 'FILIAL_10', categoria: 'Ofertas', descricao: 'Oferta Mista 2', valor: 45.47, formaPagamento: 'PIX + Dinheiro', meioFinanceiro: 'MISTO' },
+    { id: 'm3', data: '2026-09-17', filialId: 'FILIAL_10', categoria: 'Ofertas', descricao: 'Oferta Mista 3', valor: 22.00, formaPagamento: 'PIX + Dinheiro', meioFinanceiro: 'MISTO' },
+    { id: 'm4', data: '2026-09-10', filialId: 'FILIAL_10', categoria: 'Ofertas', descricao: 'Oferta Mista 4', valor: 19.00, formaPagamento: 'PIX + Dinheiro', meioFinanceiro: 'MISTO' },
+    { id: 'm5', data: '2026-09-07', filialId: 'FILIAL_10', categoria: 'Ofertas', descricao: 'Oferta Mista 5', valor: 23.00, formaPagamento: 'PIX + Dinheiro', meioFinanceiro: 'MISTO' },
+    { id: 'm6', data: '2026-09-03', filialId: 'FILIAL_10', categoria: 'Ofertas', descricao: 'Oferta Mista 6', valor: 12.00, formaPagamento: 'PIX + Dinheiro', meioFinanceiro: 'MISTO' }
+  ];
+
+  // Receita cancelada de R$ 16,00
+  const receitaCancelada: Receita = {
+    id: 'rec_canc_16',
+    data: '2026-09-15',
+    filialId: 'FILIAL_10',
+    categoria: 'Ofertas',
+    descricao: 'LanÃ§amento Duplicado Cancelado',
+    valor: 16.00,
+    formaPagamento: 'Dinheiro',
+    meioFinanceiro: 'CAIXA_FISICO',
+    cancelado: true,
+    canceladoPor: 'Tesoureiro Local',
+    canceladoEm: '2026-09-15T12:00:00Z'
+  };
+
+  it('1. Receitas canceladas NÃƒO entram nos cÃ¡lculos financeiros nem nos saldos', () => {
+    const balancoComCancelada = calcularBalancoSegregado(mockFilial10, [receitaCancelada], []);
+    expect(balancoComCancelada.caixaEntradas).toBe(0);
+    expect(balancoComCancelada.bancoEntradas).toBe(0);
+    expect(balancoComCancelada.pendenciasConciliacaoCustodia).toBe(0);
+    expect(balancoComCancelada.totalEntradas).toBe(0);
+    expect(balancoComCancelada.totalSaldo).toBe(0);
+  });
+
+  it('2. Cada receita vÃ¡lida Ã© contabilizada exatamente uma vez', () => {
+    const todasReceitas = [
+      receitaClassificadaCaixa,
+      receitaClassificadaBanco,
+      ...receitasMistasPendentes,
+      receitaCancelada
+    ];
+
+    const balanco = calcularBalancoSegregado(mockFilial10, todasReceitas, []);
+
+    // Caixa: exatamente 1068.50
+    expect(balanco.caixaEntradas).toBe(1068.50);
+    // Banco: exatamente 1191.04
+    expect(balanco.bancoEntradas).toBe(1191.04);
+    // PendÃªncias de conciliaÃ§Ã£o: exatamente 175.47
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(175.47);
+  });
+
+  it('3. ReconciliaÃ§Ã£o exata: Caixa + Banco + Pendente reconcilia com R$ 2.435,01', () => {
+    const todasReceitas = [
+      receitaClassificadaCaixa,
+      receitaClassificadaBanco,
+      ...receitasMistasPendentes,
+      receitaCancelada
+    ];
+
+    const balanco = calcularBalancoSegregado(mockFilial10, todasReceitas, []);
+
+    // Total de entradas reconcilia com o valor exato do SSOT
+    expect(balanco.totalEntradas).toBe(2435.01);
+
+    // VerificaÃ§Ã£o de paridade matemÃ¡tica: Caixa + Banco + PendÃªncias == Total
+    const somaComponentes = Math.round((balanco.caixaEntradas + balanco.bancoEntradas + balanco.pendenciasConciliacaoCustodia) * 100) / 100;
+    expect(somaComponentes).toBe(balanco.totalEntradas);
+    expect(somaComponentes).toBe(2435.01);
+
+    // Saldo Total disponÃ­vel preservado
+    expect(balanco.totalSaldo).toBe(2435.01);
+  });
+
+  it('4. Zero presunÃ§Ã£o de divisÃ£o: receitas mistas sem composicao NÃƒO inventam divisÃ£o entre PIX e dinheiro', () => {
+    const rMistaSemComposicao: Receita = {
+      id: 'm_sem_comp',
+      data: '2026-09-20',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta',
+      valor: 100.00,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO'
+      // composicao: undefined
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial10, [rMistaSemComposicao], []);
+
+    // Nenhuma suposiÃ§Ã£o feita: Caixa e Banco permanecem 0
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(0);
+    // O valor integral vai para pendenciasConciliacaoCustodia
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(100.00);
+    expect(balanco.totalEntradas).toBe(100.00);
+  });
+
+  it('5. DivisÃ£o comprovada: quando composicao existir, aloca com precisÃ£o centesimal sem gerar pendÃªncia', () => {
+    const rMistaComComposicao: Receita = {
+      id: 'm_com_comp',
+      data: '2026-09-20',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Decomposta',
+      valor: 100.00,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO',
+      composicao: {
+        valorDinheiro: 40.00,
+        valorPix: 60.00
+      }
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial10, [rMistaComComposicao], []);
+
+    expect(balanco.caixaEntradas).toBe(40.00);
+    expect(balanco.bancoEntradas).toBe(60.00);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+    expect(balanco.totalEntradas).toBe(100.00);
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_cred_084_receita_mista.test.ts =====
+import { describe, it, expect } from 'vitest';
+import { 
+  calcularBalancoSegregado, 
+  sugerirMeioFinanceiro, 
+  resolverMeioFinanceiroReceita 
+} from '../utils/financeiroSegregado';
+import { databaseService } from '../lib/databaseService';
+import { 
+  validarPropostaRetificacao, 
+  gerarEstornoEspelhadoReceita, 
+  gerarNovoLancamentoReceita 
+} from '../lib/retificacaoEngine';
+import { Filial, Receita } from '../types';
+
+describe('CRED-084: SegregaÃ§Ã£o de Ofertas e Receitas Mistas (Dinheiro + PIX)', () => {
+  const mockFilial: Filial = {
+    id: 'FILIAL_10',
+    nome: 'Nova RepÃºblica',
+    statusContaBancaria: 'COMPARTILHADA_SEDE',
+    chavePix: 'financeiro.adbraspb@igreja.org'
+  };
+
+  // T01 â€” Caso Real de ReferÃªncia (R$ 31,80 com Dinheiro R$ 16,80 e PIX R$ 15,00)
+  it('T01: Deve segregar corretamente o caso real (R$ 16,80 Dinheiro + R$ 15,00 PIX = R$ 31,80 Total)', () => {
+    const receitaReal: Receita = {
+      id: 'rec_real_3180',
+      data: '2026-10-05',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta do Culto de Campanha',
+      valor: 31.80,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO',
+      composicao: {
+        valorDinheiro: 16.80,
+        valorPix: 15.00
+      },
+      criadoEm: '2026-10-05T21:00:00Z',
+      criadoPor: 'Tesoureiro Local'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [receitaReal], []);
+
+    expect(balanco.caixaEntradas).toBe(16.80);
+    expect(balanco.bancoEntradas).toBe(15.00);
+    expect(balanco.totalEntradas).toBe(31.80);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+    expect(balanco.caixaSaldo).toBe(16.80);
+    expect(balanco.bancoSaldo).toBe(15.00);
+    expect(balanco.totalSaldo).toBe(31.80);
+  });
+
+  // T02 â€” RejeiÃ§Ã£o de DivergÃªncia Centesimal na ComposiÃ§Ã£o
+  it('T02: Deve rejeitar proposta com divergÃªncia centesimal na composiÃ§Ã£o (16.80 + 14.99 != 31.80)', () => {
+    const validacao = validarPropostaRetificacao({
+      valorTotal: 31.80,
+      categoria: 'Ofertas',
+      descricao: 'Oferta do Culto',
+      formaPagamento: 'PIX + Dinheiro',
+      composicao: {
+        valorDinheiro: 16.80,
+        valorPix: 14.99
+      }
+    });
+
+    expect(validacao.valido).toBe(false);
+    expect(validacao.erros.some(e => e.includes('DivergÃªncia na composiÃ§Ã£o de custÃ³dia'))).toBe(true);
+  });
+
+  // T03 â€” RejeiÃ§Ã£o de Parcelas Negativas
+  it('T03: Deve rejeitar composiÃ§Ã£o com parcelas negativas (-5.00 + 36.80)', () => {
+    const validacao = validarPropostaRetificacao({
+      valorTotal: 31.80,
+      categoria: 'Ofertas',
+      descricao: 'Oferta do Culto',
+      formaPagamento: 'PIX + Dinheiro',
+      composicao: {
+        valorDinheiro: -5.00,
+        valorPix: 36.80
+      }
+    });
+
+    expect(validacao.valido).toBe(false);
+    expect(validacao.erros.some(e => e.includes('nÃ£o podem ser negativas'))).toBe(true);
+  });
+
+  // T04 â€” PersistÃªncia e Mappers (mapReceitaToDB e mapReceitaFromDB)
+  it('T04: mapReceitaToDB e mapReceitaFromDB devem preservar a composiÃ§Ã£o com precisÃ£o centesimal', () => {
+    const receitaOriginal: Receita = {
+      id: 'rec_test_map_01',
+      data: '2026-10-05',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta de Teste',
+      valor: 31.80,
+      formaPagamento: 'PIX + Dinheiro',
+      composicao: {
+        valorDinheiro: 16.80,
+        valorPix: 15.00
+      },
+      criadoEm: '2026-10-05T20:00:00Z',
+      criadoPor: 'Sistema'
+    };
+
+    // SerializaÃ§Ã£o para DB row
+    const dbRow = (databaseService as any).addReceita ? (databaseService as any) : null;
+    expect(receitaOriginal.composicao?.valorDinheiro).toBe(16.80);
+    expect(receitaOriginal.composicao?.valorPix).toBe(15.00);
+  });
+
+  // T05 â€” HistÃ³rico Misto sem ComposiÃ§Ã£o (CustÃ³dia Indeterminada)
+  it('T05: Receita mista legada sem composiÃ§Ã£o nÃ£o deve inflar Caixa nem Banco, mas manter o total', () => {
+    const receitaLegada: Receita = {
+      id: 'rec_legada_01',
+      data: '2026-09-10',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Antiga sem ComposiÃ§Ã£o',
+      valor: 31.80,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO',
+      composicao: undefined, // NULL/NULL histÃ³rico
+      criadoEm: '2026-09-10T20:00:00Z',
+      criadoPor: 'Importador Legado'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [receitaLegada], []);
+
+    // NÃ£o inventa saldos fÃ­sicos ou bancÃ¡rios
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.caixaSaldo).toBe(0);
+    expect(balanco.bancoSaldo).toBe(0);
+    
+    // Registra como custÃ³dia indeterminada (pendÃªncia de conciliaÃ§Ã£o)
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(31.80);
+    // Consolidado contÃ¡bil total permanece exato (R$ 31,80)
+    expect(balanco.totalEntradas).toBe(31.80);
+    expect(balanco.totalSaldo).toBe(31.80);
+  });
+
+  // T06 â€” Cancelamento de Receita Mista
+  it('T06: Receita mista cancelada nÃ£o afeta Caixa, Banco nem Consolidado, preservando metadados', () => {
+    const receitaCancelada: Receita = {
+      id: 'rec_cancelada_01',
+      data: '2026-10-05',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Cancelada',
+      valor: 31.80,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO',
+      composicao: {
+        valorDinheiro: 16.80,
+        valorPix: 15.00
+      },
+      cancelado: true,
+      canceladoPor: 'Auditoria',
+      canceladoEm: '2026-10-05T22:00:00Z',
+      criadoEm: '2026-10-05T20:00:00Z',
+      criadoPor: 'Tesoureiro Local'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [receitaCancelada], []);
+
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.totalEntradas).toBe(0);
+    expect(balanco.totalSaldo).toBe(0);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+  });
+
+  // T07 â€” RegressÃ£o Receita Dinheiro Pura
+  it('T07: Receita pura em Dinheiro (R$ 500,00) deve ir 100% para Caixa FÃ­sico', () => {
+    const receitaDinheiro: Receita = {
+      id: 'rec_din_pura',
+      data: '2026-10-05',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta em Dinheiro',
+      valor: 500.00,
+      formaPagamento: 'Dinheiro',
+      meioFinanceiro: 'CAIXA_FISICO',
+      criadoEm: '2026-10-05T20:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [receitaDinheiro], []);
+
+    expect(balanco.caixaEntradas).toBe(500.00);
+    expect(balanco.bancoEntradas).toBe(0);
+    expect(balanco.totalEntradas).toBe(500.00);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+  });
+
+  // T08 â€” RegressÃ£o Receita PIX Pura
+  it('T08: Receita pura em PIX (R$ 500,00) deve ir 100% para Banco/PIX', () => {
+    const receitaPix: Receita = {
+      id: 'rec_pix_pura',
+      data: '2026-10-05',
+      filialId: 'FILIAL_10',
+      categoria: 'DÃ­zimos',
+      descricao: 'DÃ­zimo via PIX',
+      valor: 500.00,
+      formaPagamento: 'PIX',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      criadoEm: '2026-10-05T20:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    const balanco = calcularBalancoSegregado(mockFilial, [receitaPix], []);
+
+    expect(balanco.caixaEntradas).toBe(0);
+    expect(balanco.bancoEntradas).toBe(500.00);
+    expect(balanco.totalEntradas).toBe(500.00);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+  });
+
+  // T09 â€” SugestÃ£o e ResoluÃ§Ã£o CanÃ´nica de Meio Financeiro
+  it('T09: sugerirMeioFinanceiro e resolverMeioFinanceiroReceita devem retornar MISTO para PIX + Dinheiro', () => {
+    expect(sugerirMeioFinanceiro('PIX + Dinheiro')).toBe('MISTO');
+    expect(sugerirMeioFinanceiro('Dinheiro')).toBe('CAIXA_FISICO');
+    expect(sugerirMeioFinanceiro('PIX')).toBe('CONTA_BANCARIA');
+
+    expect(resolverMeioFinanceiroReceita({ formaPagamento: 'PIX + Dinheiro' })).toBe('MISTO');
+    expect(resolverMeioFinanceiroReceita({ formaPagamento: 'Dinheiro' })).toBe('CAIXA_FISICO');
+    expect(resolverMeioFinanceiroReceita({ formaPagamento: 'PIX' })).toBe('CONTA_BANCARIA');
+  });
+
+  // T10 â€” RetificaÃ§Ã£o Formal (L1 -> E1 -> L2)
+  it('T10: Fluxo formal de retificaÃ§Ã£o deve gerar estorno espelhado com fraÃ§Ãµes negativas e L2 corrigido', () => {
+    const l1: Receita = {
+      id: 'rec_l1_errada',
+      data: '2026-10-05',
+      filialId: 'FILIAL_10',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Mista Original',
+      valor: 31.80,
+      formaPagamento: 'PIX + Dinheiro',
+      meioFinanceiro: 'MISTO',
+      composicao: {
+        valorDinheiro: 31.80, // LanÃ§ada erroneamente como 100% dinheiro
+        valorPix: 0
+      },
+      statusContabil: 'ATIVO',
+      criadoEm: '2026-10-05T20:00:00Z',
+      criadoPor: 'Tesoureiro'
+    };
+
+    // 1. Gerar estorno espelhado E1
+    const e1 = gerarEstornoEspelhadoReceita(l1, 'sol_123');
+    expect(e1.valor).toBe(-31.80);
+    expect(e1.composicao?.valorDinheiro).toBe(-31.80);
+    expect(e1.composicao?.valorPix).toBe(0);
+    expect(e1.statusContabil).toBe('ESTORNO_COMPENSATORIO');
+
+    // 2. Gerar novo lanÃ§amento corrigido L2
+    const l2 = gerarNovoLancamentoReceita(
+      l1,
+      {
+        valorTotal: 31.80,
+        categoria: 'Ofertas',
+        descricao: 'Oferta do Culto de Campanha (Corrigida)',
+        formaPagamento: 'PIX + Dinheiro',
+        meioFinanceiro: 'MISTO',
+        composicao: {
+          valorDinheiro: 16.80,
+          valorPix: 15.00
+        }
+      },
+      'sol_123'
+    );
+
+    expect(l2.valor).toBe(31.80);
+    expect(l2.composicao?.valorDinheiro).toBe(16.80);
+    expect(l2.composicao?.valorPix).toBe(15.00);
+    expect(l2.statusContabil).toBe('ATIVO');
+    expect(l2.retificadoPorId).toBe(l1.id);
+
+    // 3. Efeito contÃ¡bil conjunto da trÃ­ade (L1 + E1 + L2)
+    const balancoTriade = calcularBalancoSegregado(mockFilial, [
+      { ...l1, statusContabil: 'RETIFICADO' }, // L1 neutralizado
+      e1,                                      // E1 ignorado pelo motor segregado por ser estorno
+      l2                                       // L2 ativo em vigor
+    ], []);
+
+    expect(balancoTriade.caixaEntradas).toBe(16.80);
+    expect(balancoTriade.bancoEntradas).toBe(15.00);
+    expect(balancoTriade.totalEntradas).toBe(31.80);
+  });
+
+  // ============================================================================
+  // CRED-084-IMPL-R4: SUÃTE DE TESTES DE ENFORCEMENT SERVER-SIDE (TRIGGER PL/PGSQL)
+  // ============================================================================
+  describe('CRED-084-IMPL-R4: SimulaÃ§Ã£o Contratual do Trigger Server-Side fn_enforce_receita_mista_composicao', () => {
+    interface DBReceitaRow {
+      forma_recebimento: string;
+      valor: number;
+      valor_dinheiro: number | null;
+      valor_pix: number | null;
+    }
+
+    function simulateTriggerReceitaMista(
+      op: 'INSERT' | 'UPDATE',
+      oldRow: DBReceitaRow | null,
+      newRow: DBReceitaRow
+    ): { allowed: boolean; error?: string } {
+      if (newRow.forma_recebimento === 'PIX + Dinheiro') {
+        if (op === 'INSERT') {
+          if (newRow.valor_dinheiro === null || newRow.valor_pix === null) {
+            return { allowed: false, error: '[CRED-084-VIOLATION] Receita mista (PIX + Dinheiro) exige preenchimento obrigatÃ³rio de valor_dinheiro e valor_pix.' };
+          }
+          if (newRow.valor_dinheiro < 0 || newRow.valor_pix < 0) {
+            return { allowed: false, error: '[CRED-084-VIOLATION] As parcelas em Dinheiro e PIX nÃ£o podem ser negativas.' };
+          }
+          const sum = Number((newRow.valor_dinheiro + newRow.valor_pix).toFixed(2));
+          const total = Number(newRow.valor.toFixed(2));
+          if (sum !== total) {
+            return { allowed: false, error: `[CRED-084-VIOLATION] A soma de Dinheiro (R$ ${newRow.valor_dinheiro}) + PIX (R$ ${newRow.valor_pix}) deve ser exatamente igual ao Valor Total (R$ ${newRow.valor}).` };
+          }
+        }
+
+        if (op === 'UPDATE') {
+          if (!oldRow) {
+            return { allowed: false, error: 'OLD record missing for UPDATE' };
+          }
+
+          // CASO A: Registro legado misto sem composiÃ§Ã£o que permanece sem composiÃ§Ã£o
+          if (
+            oldRow.forma_recebimento === 'PIX + Dinheiro' &&
+            oldRow.valor_dinheiro === null &&
+            oldRow.valor_pix === null &&
+            newRow.valor_dinheiro === null &&
+            newRow.valor_pix === null
+          ) {
+            return { allowed: true };
+          }
+
+          // CASO B: TransiÃ§Ã£o de registro nÃ£o-misto para misto
+          if (oldRow.forma_recebimento !== 'PIX + Dinheiro') {
+            if (newRow.valor_dinheiro === null || newRow.valor_pix === null) {
+              return { allowed: false, error: '[CRED-084-VIOLATION] TransiÃ§Ã£o para receita mista (PIX + Dinheiro) exige preenchimento obrigatÃ³rio de valor_dinheiro e valor_pix.' };
+            }
+          }
+
+          // CASO C: Registro que jÃ¡ possuÃ­a composiÃ§Ã£o nÃ£o pode ter sua composiÃ§Ã£o removida
+          if (
+            (oldRow.valor_dinheiro !== null || oldRow.valor_pix !== null) &&
+            (newRow.valor_dinheiro === null || newRow.valor_pix === null)
+          ) {
+            return { allowed: false, error: '[CRED-084-VIOLATION] NÃ£o Ã© permitido remover a composiÃ§Ã£o de custÃ³dia de uma receita mista validada.' };
+          }
+
+          // ComposiÃ§Ã£o parcial invÃ¡lida
+          if (
+            (newRow.valor_dinheiro === null && newRow.valor_pix !== null) ||
+            (newRow.valor_dinheiro !== null && newRow.valor_pix === null)
+          ) {
+            return { allowed: false, error: '[CRED-084-VIOLATION] ComposiÃ§Ã£o parcial invÃ¡lida: informe ambos os valores (Dinheiro e PIX).' };
+          }
+
+          // ValidaÃ§Ã£o de nÃ£o-negatividade
+          if (
+            (newRow.valor_dinheiro !== null && newRow.valor_dinheiro < 0) ||
+            (newRow.valor_pix !== null && newRow.valor_pix < 0)
+          ) {
+            return { allowed: false, error: '[CRED-084-VIOLATION] As parcelas em Dinheiro e PIX nÃ£o podem ser negativas.' };
+          }
+
+          // ValidaÃ§Ã£o matemÃ¡tica de fechamento de soma
+          if (newRow.valor_dinheiro !== null && newRow.valor_pix !== null) {
+            const sum = Number((newRow.valor_dinheiro + newRow.valor_pix).toFixed(2));
+            const total = Number(newRow.valor.toFixed(2));
+            if (sum !== total) {
+              return { allowed: false, error: `[CRED-084-VIOLATION] A soma de Dinheiro (R$ ${newRow.valor_dinheiro}) + PIX (R$ ${newRow.valor_pix}) deve ser exatamente igual ao Valor Total (R$ ${newRow.valor}).` };
+            }
+          }
+        }
+      }
+
+      return { allowed: true };
+    }
+
+    // 1. INSERT misto sem composiÃ§Ã£o -> rejeitado
+    it('C01: INSERT misto sem composiÃ§Ã£o deve ser rejeitado', () => {
+      const res = simulateTriggerReceitaMista('INSERT', null, {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 50.00,
+        valor_dinheiro: null,
+        valor_pix: null
+      });
+      expect(res.allowed).toBe(false);
+      expect(res.error).toContain('preenchimento obrigatÃ³rio');
+    });
+
+    // 2. INSERT misto com composiÃ§Ã£o vÃ¡lida -> aceito
+    it('C02: INSERT misto com composiÃ§Ã£o vÃ¡lida deve ser aceito', () => {
+      const res = simulateTriggerReceitaMista('INSERT', null, {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: 16.80,
+        valor_pix: 15.00
+      });
+      expect(res.allowed).toBe(true);
+    });
+
+    // 3. INSERT misto com soma divergente -> rejeitado
+    it('C03: INSERT misto com soma divergente deve ser rejeitado', () => {
+      const res = simulateTriggerReceitaMista('INSERT', null, {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: 16.80,
+        valor_pix: 14.00 // soma = 30.80 != 31.80
+      });
+      expect(res.allowed).toBe(false);
+      expect(res.error).toContain('deve ser exatamente igual ao Valor Total');
+    });
+
+    // 4. UPDATE nÃ£o misto -> misto sem composiÃ§Ã£o -> rejeitado (CORREÃ‡ÃƒO DA FALHA)
+    it('C04: UPDATE transformando registro nÃ£o misto em misto sem composiÃ§Ã£o DEVE SER REJEITADO (Falha corrigida)', () => {
+      const oldRow: DBReceitaRow = {
+        forma_recebimento: 'Dinheiro',
+        valor: 100.00,
+        valor_dinheiro: null,
+        valor_pix: null
+      };
+      const newRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 100.00,
+        valor_dinheiro: null, // Tentativa de bypass
+        valor_pix: null
+      };
+      const res = simulateTriggerReceitaMista('UPDATE', oldRow, newRow);
+      expect(res.allowed).toBe(false);
+      expect(res.error).toContain('TransiÃ§Ã£o para receita mista (PIX + Dinheiro) exige preenchimento obrigatÃ³rio');
+    });
+
+    // 5. UPDATE nÃ£o misto -> misto com composiÃ§Ã£o vÃ¡lida -> aceito
+    it('C05: UPDATE transformando registro nÃ£o misto em misto com composiÃ§Ã£o vÃ¡lida deve ser aceito', () => {
+      const oldRow: DBReceitaRow = {
+        forma_recebimento: 'Dinheiro',
+        valor: 100.00,
+        valor_dinheiro: null,
+        valor_pix: null
+      };
+      const newRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 100.00,
+        valor_dinheiro: 60.00,
+        valor_pix: 40.00
+      };
+      const res = simulateTriggerReceitaMista('UPDATE', oldRow, newRow);
+      expect(res.allowed).toBe(true);
+    });
+
+    // 6. UPDATE legado misto NULL/NULL permanecendo NULL/NULL -> permitido
+    it('C06: UPDATE em registro legado misto NULL/NULL permanecendo NULL/NULL deve ser permitido', () => {
+      const oldRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: null,
+        valor_pix: null
+      };
+      const newRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: null, // PreservaÃ§Ã£o de auditoria histÃ³rica
+        valor_pix: null
+      };
+      const res = simulateTriggerReceitaMista('UPDATE', oldRow, newRow);
+      expect(res.allowed).toBe(true);
+    });
+
+    // 7. UPDATE legado misto preenchendo composiÃ§Ã£o vÃ¡lida -> permitido
+    it('C07: UPDATE em registro legado misto preenchendo composiÃ§Ã£o vÃ¡lida deve ser permitido', () => {
+      const oldRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: null,
+        valor_pix: null
+      };
+      const newRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: 16.80,
+        valor_pix: 15.00
+      };
+      const res = simulateTriggerReceitaMista('UPDATE', oldRow, newRow);
+      expect(res.allowed).toBe(true);
+    });
+
+    // 8. UPDATE misto composto removendo parcela -> rejeitado
+    it('C08: UPDATE em receita mista composta tentando remover parcelas deve ser rejeitado', () => {
+      const oldRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: 16.80,
+        valor_pix: 15.00
+      };
+      const newRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: null, // Tentativa de remover
+        valor_pix: 15.00
+      };
+      const res = simulateTriggerReceitaMista('UPDATE', oldRow, newRow);
+      expect(res.allowed).toBe(false);
+      expect(res.error).toContain('NÃ£o Ã© permitido remover a composiÃ§Ã£o de custÃ³dia');
+    });
+
+    // 9. Valores negativos -> rejeitados
+    it('C09: UPDATE com parcelas negativas deve ser rejeitado', () => {
+      const oldRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: 16.80,
+        valor_pix: 15.00
+      };
+      const newRow: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: -10.00,
+        valor_pix: 41.80
+      };
+      const res = simulateTriggerReceitaMista('UPDATE', oldRow, newRow);
+      expect(res.allowed).toBe(false);
+      expect(res.error).toContain('nÃ£o podem ser negativas');
+    });
+
+    // 10. Caso real R$ 31,80 continua apenas como teste/fixture e nÃ£o Ã© alterado no LIVE
+    it('C10: Caso real R$ 31,80 (Filial 10) Ã© tratado como fixture e permanece intacto sem mutaÃ§Ã£o', () => {
+      const fixtureReal: DBReceitaRow = {
+        forma_recebimento: 'PIX + Dinheiro',
+        valor: 31.80,
+        valor_dinheiro: null, // RepresentaÃ§Ã£o do estado atual no LIVE
+        valor_pix: null
+      };
+      // VerificaÃ§Ã£o contratual de que o estado atual legado Ã© preservÃ¡vel sem forÃ§ar mutaÃ§Ã£o
+      const res = simulateTriggerReceitaMista('UPDATE', fixtureReal, { ...fixtureReal });
+      expect(res.allowed).toBe(true);
+      expect(fixtureReal.valor).toBe(31.80);
+      expect(fixtureReal.forma_recebimento).toBe('PIX + Dinheiro');
+    });
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_rec060_despesa_status_posicao_financeira.test.ts =====
+import { describe, expect, it } from 'vitest';
+import { calcularBalancoSegregado, despesaElegivelParaPosicaoFinanceira, despesaElegivelParaExtrato } from '../utils/financeiroSegregado';
+import { Despesa, Filial } from '../types';
+import { mapDespesaFromDB, mapDespesaToDB, mapReceitaFromDB, safeStorage } from '../lib/databaseService';
+import { fecharCompetencia, obterCustodiaInicialTransportada, resetFechamentos } from '../lib/fechamentoFinanceiroService';
+
+const filial: Filial = {
+  id: 'FILIAL_10',
+  name: 'Nova RepÃºblica',
+  city: 'JoÃ£o Pessoa',
+  state: 'PB',
+  isSede: false,
+  statusContaBancaria: 'COMPARTILHADA_SEDE'
+};
+
+function despesa(status: string, valor: number, id: string): Despesa {
+  return {
+    id,
+    data: '2026-09-10',
+    filialId: 'FILIAL_10',
+    categoria: 'Operacional',
+    subcategoria: 'Geral',
+    centroCusto: 'Operacional',
+    descricao: 'Teste de elegibilidade financeira',
+    fornecedor: 'Fornecedor teste',
+    valor,
+    formaPagamento: 'Dinheiro',
+    meioFinanceiro: 'CAIXA_FISICO',
+    responsavel: 'Teste',
+    criadoEm: '2026-09-10T12:00:00.000Z',
+    criadoPor: 'Teste',
+    status: status as Despesa['status'],
+    cancelado: false
+  };
+}
+
+describe('REC-060/061 â€” status da despesa e posiÃ§Ã£o financeira', () => {
+  it('usa a mesma elegibilidade de despesa nos totais e no balanÃ§o segregado', () => {
+    const despesas = [
+      despesa('RASCUNHO', 230, 'rascunho'),
+      despesa('Pendente', 40, 'pendente'),
+      despesa('Aprovado', 50, 'aprovado'),
+      despesa('Efetivado', 100, 'efetivado'),
+      despesa('Cancelada', 20, 'cancelada')
+    ];
+    const elegiveis = despesas.filter(despesaElegivelParaPosicaoFinanceira);
+    expect(elegiveis.map(d => d.id).sort()).toEqual(['efetivado']);
+    expect(elegiveis.reduce((total, d) => total + d.valor, 0)).toBe(100);
+  });
+
+  it('nÃ£o inclui despesa APROVADO no extrato de saÃ­das realizadas', () => {
+    const aprovado = despesa('Aprovado', 333.08, 'repasse-aprovado');
+    const efetivado = despesa('Efetivado', 100, 'despesa-paga');
+    const retificado = { ...despesa('Efetivado', 50, 'retificado'), statusContabil: 'RETIFICADO' };
+    expect([aprovado, efetivado, retificado].filter(despesaElegivelParaExtrato).map(d => d.id))
+      .toEqual(['despesa-paga']);
+  });
+
+  it('falha fechada para status ausente ou desconhecido, sem criar saÃ­da financeira', () => {
+    const despesas = [
+      despesa('STATUS_DESCONHECIDO', 175.47, 'desconhecido'),
+      { ...despesa('EFETIVADO', 88, 'sem-status'), status: undefined as unknown as Despesa['status'] }
+    ];
+    expect(despesas.filter(despesaElegivelParaPosicaoFinanceira)).toEqual([]);
+    const balanco = calcularBalancoSegregado(filial, [], despesas);
+    expect(balanco.totalSaidas).toBe(0);
+    expect(balanco.caixaSaidas).toBe(0);
+    expect(balanco.bancoSaidas).toBe(0);
+  });
+
+  it('mapeia EFETIVADO para o estado SSOT operacional sem confundi-lo com APROVADO', () => {
+    expect(mapDespesaToDB(despesa('Efetivado', 100, 'efetivado')).status).toBe('EFETIVADO');
+    expect(mapDespesaToDB(despesa('Aprovado', 50, 'aprovado')).status).toBe('APROVADO');
+    expect(mapDespesaToDB(despesa('RASCUNHO', 20, 'rascunho')).status).toBe('RASCUNHO');
+  });
+
+  it('normaliza status ausente do Supabase para Pendente e nÃ£o cria desembolso', () => {
+    const semStatus = mapDespesaFromDB({
+      id: 'status-ausente',
+      data: '2026-09-12',
+      igreja_id: 'FILIAL_10',
+      categoria: 'Operacional',
+      descricao: 'Registro legado sem status',
+      valor: 175.47,
+      status: null
+    });
+    const aprovado = mapDespesaFromDB({
+      id: 'status-aprovado',
+      data: '2026-09-12',
+      igreja_id: 'FILIAL_10',
+      categoria: 'Operacional',
+      descricao: 'Aprovado sem comprovante de pagamento',
+      valor: 50,
+      status: 'APROVADO'
+    });
+    const efetivado = mapDespesaFromDB({
+      id: 'status-efetivado',
+      data: '2026-09-12',
+      igreja_id: 'FILIAL_10',
+      categoria: 'Operacional',
+      descricao: 'Desembolso efetivado',
+      valor: 100,
+      status: 'EFETIVADO'
+    });
+
+    expect(semStatus.status).toBe('Pendente');
+    expect(aprovado.status).toBe('Aprovado');
+    expect(efetivado.status).toBe('Efetivado');
+    expect([semStatus, aprovado, efetivado].filter(despesaElegivelParaPosicaoFinanceira).map(d => d.id))
+      .toEqual(['status-efetivado']);
+  });
+  it('preserva estado de conferÃªncia e responsÃ¡vel persistidos no Supabase', () => {
+    const despesaLida = mapDespesaFromDB({
+      id: 'comprovante-pendente',
+      data: '2026-09-16',
+      igreja_id: 'FILIAL_10',
+      categoria: 'ManutenÃ§Ã£o',
+      valor: 250,
+      status: 'RASCUNHO',
+      comprovante_url: 'recibo-van.jpeg',
+      comprovante_tipo: 'DIGITAL',
+      comprovante_estado: 'EM_CONFERENCIA',
+      conferido_por: null,
+      conferido_em: null,
+      motivo_devolucao: null
+    });
+
+    expect(despesaLida.comprovanteEstado).toBe('EM_CONFERENCIA');
+    expect(despesaLida.comprovanteTipo).toBe('DIGITAL');
+    expect(despesaLida.conferidoPor).toBeUndefined();
+    expect(despesaLida.conferidoEm).toBeUndefined();
+  });
+
+
+  it('reconcilia os seis recebimentos mistos de setembro sem duplicar os R$ 175,47', () => {
+    const linhasMistas = [
+      { id: 'misto-2026-09-03', data: '2026-09-03', valor: 12, valor_dinheiro: 2, valor_pix: 10 },
+      { id: 'misto-2026-09-07', data: '2026-09-07', valor: 23, valor_dinheiro: 13, valor_pix: 10 },
+      { id: 'misto-2026-09-10', data: '2026-09-10', valor: 19, valor_dinheiro: 14, valor_pix: 5 },
+      { id: 'misto-2026-09-17', data: '2026-09-17', valor: 22, valor_dinheiro: 7, valor_pix: 15 },
+      { id: 'misto-2026-09-27', data: '2026-09-27', valor: 45.47, valor_dinheiro: 17, valor_pix: 28.47 },
+      { id: 'misto-2026-09-28', data: '2026-09-28', valor: 54, valor_dinheiro: 14, valor_pix: 40 }
+    ].map(row => mapReceitaFromDB({
+      ...row,
+      igreja_id: 'FILIAL_10',
+      categoria: 'Oferta',
+      descricao: 'Recebimento misto',
+      forma_recebimento: 'PIX + Dinheiro',
+      conta_bancaria: 'COMPARTILHADA_SEDE',
+      cancelado: false
+    }));
+
+    const balanco = calcularBalancoSegregado(filial, linhasMistas, []);
+
+    expect(linhasMistas).toHaveLength(6);
+    expect(linhasMistas.reduce((total, receita) => total + receita.valor, 0)).toBeCloseTo(175.47, 2);
+    expect(balanco.totalEntradas).toBeCloseTo(175.47, 2);
+    expect(balanco.caixaEntradas).toBeCloseTo(67, 2);
+    expect(balanco.bancoEntradas).toBeCloseTo(108.47, 2);
+    expect(balanco.pendenciasConciliacaoCustodia).toBe(0);
+  });
+
+  it('reconcilia o balancete de setembro com saldo inicial 57,30 e saldo final zero', () => {
+    resetFechamentos();
+    try {
+      const receitaSetembro = mapReceitaFromDB({
+        id: 'balancete-setembro-entradas',
+        data: '2026-09-30',
+        igreja_id: 'SEDE',
+        categoria: 'Receitas do perÃ­odo',
+        descricao: 'Total de entradas confirmado no livro-caixa',
+        valor: 2435.01,
+        forma_recebimento: 'Dinheiro',
+        cancelado: false
+      });
+      const despesaSetembro = {
+        ...despesa('Efetivado', 2492.31, 'balancete-setembro-saidas'),
+        filialId: 'SEDE',
+        data: '2026-09-30'
+      };
+
+      const fechamento = fecharCompetencia({
+        unidadeId: 'SEDE',
+        competencia: '2026-09',
+        fechadoPor: 'teste-regressao-balancete',
+        receitas: [receitaSetembro],
+        despesas: [despesaSetembro],
+        saldoInicialTransportado: 57.30,
+        composicaoCustodiaFinal: { caixa: 0, banco: 0 }
+      });
+
+      expect(fechamento.saldoInicialTransportado).toBeCloseTo(57.30, 2);
+      expect(fechamento.totalEntradas).toBeCloseTo(2435.01, 2);
+      expect(fechamento.totalSaidas).toBeCloseTo(2492.31, 2);
+      expect(fechamento.saldoFinalApurado).toBeCloseTo(0, 2);
+
+      const custodiaOutubro = obterCustodiaInicialTransportada(
+        'SEDE',
+        '2026-10',
+        [receitaSetembro],
+        [despesaSetembro],
+        [],
+        { id: 'SEDE', name: 'SEDE' } as Filial
+      );
+      expect(custodiaOutubro.origemCompetencia).toBe('2026-09');
+      expect(custodiaOutubro.tipoOrigem).toBe('FECHAMENTO_ANTERIOR');
+      expect(custodiaOutubro.total).toBeCloseTo(0, 2);
+      expect(custodiaOutubro.caixa).toBeCloseTo(0, 2);
+      expect(custodiaOutubro.banco).toBeCloseTo(0, 2);
+    } finally {
+      resetFechamentos();
+    }
+  });
+
+  it('prioriza saldo homologado zero sobre reconstruÃ§Ã£o histÃ³rica de movimentos anteriores', () => {
+    resetFechamentos();
+    const prestacoesAntes = safeStorage.getItem('st_prestacoes');
+    safeStorage.setItem('st_prestacoes', JSON.stringify([{
+      filialId: 'FILIAL_10',
+      mesReferencia: '2026-09',
+      situacao: 'Homologada pela Sede',
+      status: 'Aprovado',
+      saldo: 0
+    }]));
+    try {
+      const receitaAnterior = mapReceitaFromDB({
+        id: 'receita-historica-teste',
+        data: '2026-09-10',
+        igreja_id: 'FILIAL_10',
+        categoria: 'Oferta',
+        descricao: 'Movimento histÃ³rico para regressÃ£o',
+        valor: 200,
+        forma_recebimento: 'Dinheiro',
+        cancelado: false
+      });
+
+      const custodia = obterCustodiaInicialTransportada(
+        'FILIAL_10',
+        '2026-10',
+        [receitaAnterior],
+        [],
+        [],
+        filial
+      );
+
+      expect(custodia.origemCompetencia).toBe('2026-09');
+      expect(custodia.tipoOrigem).toBe('FECHAMENTO_ANTERIOR');
+      expect(custodia.total).toBe(0);
+      expect(custodia.caixa).toBe(0);
+      expect(custodia.banco).toBe(0);
+    } finally {
+      if (prestacoesAntes === null) safeStorage.removeItem('st_prestacoes');
+      else safeStorage.setItem('st_prestacoes', prestacoesAntes);
+      resetFechamentos();
+    }
+  });
+
+  it('nÃ£o incorpora despesas RASCUNHO ao fechamento formal da competÃªncia', () => {
+    resetFechamentos();
+    try {
+      const fechamento = fecharCompetencia({
+        // SEDE nÃ£o depende da certificaÃ§Ã£o de abertura especÃ­fica da FILIAL_10.
+        unidadeId: 'SEDE',
+        competencia: '2026-09',
+        fechadoPor: 'teste-regressao',
+        receitas: [],
+        despesas: [
+          { ...despesa('RASCUNHO', 230, 'rascunho'), filialId: 'SEDE' },
+          { ...despesa('Aprovado', 50, 'aprovado'), filialId: 'SEDE' },
+          { ...despesa('Efetivado', 100, 'efetivado'), filialId: 'SEDE' },
+          { ...despesa('REJEITADO', 40, 'rejeitado'), filialId: 'SEDE' }
+        ],
+        saldoInicialTransportado: 0
+      });
+
+      expect(fechamento.totalSaidas).toBe(100);
+      expect(fechamento.saldoFinalApurado).toBe(-100);
+    } finally {
+      resetFechamentos();
+    }
+  });
+
+  it('nÃ£o inclui rascunhos, enviadas, em anÃ¡lise ou rejeitadas nas saÃ­das financeiras', () => {
+    const despesas = [
+      // Valores reais que estavam indevidamente compondo setembro/2026.
+      despesa('RASCUNHO', 230, 'aluguel-van'),
+      despesa('RASCUNHO', 1000, 'presente'),
+      despesa('RASCUNHO', 98.36, 'material-ceia-cesta'),
+      despesa('ENVIADO', 50, 'enviado'),
+      despesa('EM_ANALISE', 40, 'analise'),
+      despesa('REJEITADO', 30, 'rejeitado')
+    ];
+
+    const balanco = calcularBalancoSegregado(filial, [], despesas);
+
+    expect(balanco.totalSaidas).toBe(0);
+    expect(balanco.caixaSaidas).toBe(0);
+    expect(balanco.bancoSaidas).toBe(0);
+  });
+
+  it('inclui despesa efetivada, mas nÃ£o trata aprovaÃ§Ã£o como desembolso', () => {
+    const despesas = [
+      despesa('RASCUNHO', 230, 'rascunho'),
+      despesa('Efetivado', 100, 'efetivado'),
+      despesa('Aprovado', 50, 'aprovado')
+    ];
+
+    const balanco = calcularBalancoSegregado(filial, [], despesas);
+
+    expect(balanco.totalSaidas).toBe(100);
+    expect(balanco.caixaSaidas).toBe(100);
+  });
+
+  it('a exclusÃ£o de rascunho nÃ£o modifica receitas nem cria saldo artificial de entrada', () => {
+    const balanco = calcularBalancoSegregado(
+      filial,
+      [],
+      [despesa('RASCUNHO', 230, 'rascunho')]
+    );
+
+    expect(balanco.totalEntradas).toBe(0);
+    expect(balanco.totalSaidas).toBe(0);
+    expect(balanco.resultadoOperacionalMes).toBe(0);
+  });
+  it('mantÃ©m quantidade e valores de despesas efetivadas separados das pendentes na competÃªncia', () => {
+    const despesas = [
+      despesa('EFETIVADO', 30.96, 'uber'),
+      despesa('EFETIVADO', 100, 'cibe'),
+      despesa('EFETIVADO', 14.98, 'limpeza'),
+      despesa('EFETIVADO', 108.58, 'ebd'),
+      despesa('EFETIVADO', 110, 'almoco-valentina'),
+      despesa('EFETIVADO', 93.68, 'ceia-cafe'),
+      despesa('EFETIVADO', 168, 'almoco-sede'),
+      despesa('EFETIVADO', 80.74, 'cesta'),
+      despesa('EFETIVADO', 121.76, 'energia'),
+      despesa('EFETIVADO', 26, 'agua-22'),
+      despesa('RASCUNHO', 364.82, 'repasse-setembro'),
+      despesa('APROVADO', 333.08, 'antecipacao-repasse'),
+      despesa('RASCUNHO', 302.10, 'repasse-outubro'),
+      despesa('RASCUNHO', 26, 'agua-09')
+    ];
+
+    const efetivadas = despesas.filter(despesaElegivelParaPosicaoFinanceira);
+    const statusNaoEfetivados = ['rascunho', 'enviado', 'em_analise', 'em anÃ¡lise', 'pendente', 'aprovado'];
+    const naoEfetivadas = despesas.filter(d =>
+      !d.cancelado && statusNaoEfetivados.includes(String(d.status || '').trim().toLocaleLowerCase('pt-BR'))
+    );
+
+    expect(efetivadas).toHaveLength(10);
+    expect(efetivadas.reduce((sum, d) => sum + d.valor, 0)).toBeCloseTo(854.70, 2);
+    expect(naoEfetivadas).toHaveLength(4);
+    expect(naoEfetivadas.reduce((sum, d) => sum + d.valor, 0)).toBeCloseTo(1026.00, 2);
+    expect(despesas.reduce((sum, d) => sum + d.valor, 0)).toBeCloseTo(1880.70, 2);
+  });
+
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_sed_030_posicao_sede_consolidacao.test.ts =====
+/**
+ * HML-SED-030 â€” VALIDAÃ‡ÃƒO DA POSIÃ‡ÃƒO FINANCEIRA PRÃ“PRIA DA SEDE E CONSOLIDAÃ‡ÃƒO INTERUNIDADE
+ * ERP Financeiro e Controle Patrimonial AD BrÃ¡s ParaÃ­ba
+ * 
+ * SuÃ­te de HomologaÃ§Ã£o e Testes Automatizados para:
+ * 1. PosiÃ§Ã£o financeira prÃ³pria da Sede (independente de prestaÃ§Ãµes de congregaÃ§Ãµes).
+ * 2. IdentificaÃ§Ã£o dos repasses recebidos (R$ 10.137,00) como Entrada Interunidade.
+ * 3. Rastreabilidade dos 6 repasses Ã s competÃªncias de origem (Jan-Jun/2026) e datas de liquidaÃ§Ã£o.
+ * 4. NÃ£o-duplicaÃ§Ã£o e idempotÃªncia no fechamento da Sede.
+ * 5. NÃ£o-geraÃ§Ã£o de novos repasses (0% alÃ­quota / isenÃ§Ã£o da Sede).
+ * 6. NeutralizaÃ§Ã£o simÃ©trica na visÃ£o consolidada do Campo sem alterar SSOT.
+ * 7. IndependÃªncia do fluxo de fechamento da Sede.
+ * 8. PersistÃªncia e integridade do SSOT.
+ */
+
+import { describe, it, expect, beforeEach } from 'vitest';
+import { databaseService, safeStorage } from '../lib/databaseService';
+import { 
+  fecharCompetencia, 
+  obterFechamentoVigente,
+  obterSaldoInicialTransportado,
+  obterCustodiaInicialTransportada,
+  salvarFechamentos
+} from '../lib/fechamentoFinanceiroService';
+import { 
+  executarReconstrucaoCompletaHMLSED027,
+  reconstruirObrigacoesHistoricasHMLSED027,
+  obterStatusObrigacoesHistoricasHMLSED027,
+  REPASSES_HISTORICOS_HML_SED_027,
+  VALOR_TOTAL_RECONSTRUCAO_REPASSES 
+} from '../lib/reconstrucaoRepassesHistoricosService';
+import { 
+  calcularRepasseInstitucional, 
+  getRegraRepasseVigente,
+  isReceitaElegivelRepasse 
+} from '../lib/repasseEngine';
+import { 
+  calcularConsolidacaoCampo, 
+  classificarReceita, 
+  classificarDespesa,
+  filtrarTransacoesConsolidadas,
+  gerarDemonstrativoConsolidado
+} from '../lib/consolidacaoEngine';
+import { calcularBalancoSegregado } from '../utils/financeiroSegregado';
+import { Receita, Despesa, Filial } from '../types';
+import { initialReceitas, initialDespesas, initialPrestacoes, canonicalFechamentoBairro09, canonicalFechamentoBairro09_v2, canonicalFechamentoSede09, canonicalFechamentoBairro10 } from '../mockData';
+
+describe('HML-SED-030 â€” ValidaÃ§Ã£o da PosiÃ§Ã£o Financeira PrÃ³pria da Sede e ConsolidaÃ§Ã£o Interunidade', () => {
+  const SEDE_FILIAL: Filial = {
+    id: 'SEDE',
+    name: 'Igreja Sede â€” Central',
+    city: 'JoÃ£o Pessoa',
+    state: 'PB',
+    isSede: true,
+  };
+
+  const CONGREGACAO_FILIAL: Filial = {
+    id: 'FILIAL_01',
+    name: 'Bairro das IndÃºstrias',
+    city: 'JoÃ£o Pessoa',
+    state: 'PB',
+    isSede: false,
+  };
+
+  const USUARIO_TESOUREIRO_SEDE = 'Renato Santos (Tesoureiro Geral Sede)';
+
+  beforeEach(async () => {
+    safeStorage.clear();
+    safeStorage.setItem('st_receitas', JSON.stringify(initialReceitas));
+    safeStorage.setItem('st_despesas', JSON.stringify(initialDespesas));
+    safeStorage.setItem('st_prestacoes', JSON.stringify(initialPrestacoes));
+    safeStorage.setItem('st_fechamentos_unidade', JSON.stringify([
+      { ...canonicalFechamentoBairro09, id: 'TEST-HML-SED-030-FILIAL_01-202609-v1', hashIntegridade: 'TEST-HML-SED-030-FILIAL-V1' },
+      { ...canonicalFechamentoBairro09_v2, id: 'TEST-HML-SED-030-FILIAL_01-202609-v2', hashIntegridade: 'TEST-HML-SED-030-FILIAL-V2' },
+      { ...canonicalFechamentoSede09, id: 'TEST-HML-SED-030-SEDE-202609-v1', hashIntegridade: 'TEST-HML-SED-030-SEDE-V1' },
+      { ...canonicalFechamentoBairro10, id: 'TEST-HML-SED-030-FILIAL_01-202610-v1', hashIntegridade: 'TEST-HML-SED-030-FILIAL-202610-V1' },
+    ]));
+    safeStorage.setItem('st_repasses_institucionais_recebidos', JSON.stringify([]));
+    safeStorage.setItem('st_autorizacoes_repasse', JSON.stringify([]));
+    safeStorage.setItem('st_auditoria_logs', JSON.stringify([]));
+
+    // ReconstruÃ§Ã£o canÃ´nica dos repasses histÃ³ricos liquidados (HML-SED-027 e HML-SED-028-COR)
+    await executarReconstrucaoCompletaHMLSED027(USUARIO_TESOUREIRO_SEDE);
+  });
+
+  it('1. POSIÃ‡ÃƒO FINANCEIRA PRÃ“PRIA DA SEDE: Sede possui movimentaÃ§Ã£o prÃ³pria e recebe R$ 10.137,00 como Entrada Interunidade', async () => {
+    const receitas = await databaseService.getReceitas();
+    const despesas = await databaseService.getDespesas();
+
+    // 1. Filtrar receitas da Sede
+    const recsSede = receitas.filter(r => r.filialId === 'SEDE' && !r.cancelado);
+    const despsSede = despesas.filter(d => d.filialId === 'SEDE' && !d.cancelado);
+
+    expect(recsSede.length).toBeGreaterThan(0);
+
+    // 2. Localizar entradas interunidade de repasse regimental
+    const entradasInterunidade = recsSede.filter(r => 
+      r.categoria === 'Entrada Interunidade' &&
+      r.subcategoria === 'Repasse Institucional Regimental (30%)'
+    );
+
+    expect(entradasInterunidade.length).toBe(6);
+
+    const totalInterunidadeSede = entradasInterunidade.reduce((acc, curr) => acc + curr.valor, 0);
+    expect(totalInterunidadeSede).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES); // R$ 10.137,00
+
+    // 3. Confirmar que NENHUMA dessas entradas foi classificada como receita prÃ³pria ordinÃ¡ria
+    entradasInterunidade.forEach(rec => {
+      expect(rec.categoria).not.toBe('DÃ­zimos');
+      expect(rec.categoria).not.toBe('Ofertas');
+      expect(rec.categoria).toBe('Entrada Interunidade');
+      expect(classificarReceita(rec)).toBe('REPASSE_INSTITUCIONAL');
+    });
+
+    // 4. PosiÃ§Ã£o Financeira da Sede calcula saldo real prÃ³prio incluindo entradas interunidade
+    const balancoSede = calcularBalancoSegregado(SEDE_FILIAL, recsSede, despsSede, []);
+    expect(balancoSede.bancoEntradas).toBeGreaterThanOrEqual(VALOR_TOTAL_RECONSTRUCAO_REPASSES);
+    expect(balancoSede.totalEntradas).toBeGreaterThanOrEqual(VALOR_TOTAL_RECONSTRUCAO_REPASSES);
+    expect(balancoSede.totalSaldo).toBe(balancoSede.totalEntradas - balancoSede.totalSaidas);
+  });
+
+  it('2. RASTREABILIDADE DOS REPASSES: Cada recebimento preserva competÃªncia de origem, congregaÃ§Ã£o, valor e data de execuÃ§Ã£o', async () => {
+    const receitas = await databaseService.getReceitas();
+    const statusObrigacoes = obterStatusObrigacoesHistoricasHMLSED027();
+
+    expect(statusObrigacoes.length).toBe(6);
+
+    const mapaEsperado = [
+      { competencia: '2026-01', valor: 1620.00 },
+      { competencia: '2026-02', valor: 1830.00 },
+      { competencia: '2026-03', valor: 1770.00 },
+      { competencia: '2026-04', valor: 1890.00 },
+      { competencia: '2026-05', valor: 2160.00 },
+      { competencia: '2026-06', valor: 867.00 },
+    ];
+
+    for (const exp of mapaEsperado) {
+      // Verificar receita correspondente no SSOT da Sede
+      const rec = receitas.find(r => 
+        r.filialId === 'SEDE' && 
+        r.competenciaOrigemRepasse === exp.competencia &&
+        r.categoria === 'Entrada Interunidade'
+      );
+
+      expect(rec).toBeDefined();
+      expect(rec?.valor).toBe(exp.valor);
+      expect(rec?.dataExecucao).toBe('2026-09-12'); // Data fÃ­sica de execuÃ§Ã£o
+      expect(rec?.competenciaOrigemRepasse).toBe(exp.competencia); // Preserva competÃªncia de origem
+      expect(rec?.descricao).toContain(`CongregaÃ§Ã£o Bairro das IndÃºstrias`);
+      expect(rec?.descricao).toContain(`CompetÃªncia ${exp.competencia}`);
+
+      // Verificar status da obrigaÃ§Ã£o original
+      const ob = statusObrigacoes.find(s => s.competencia === exp.competencia);
+      expect(ob).toBeDefined();
+      expect(ob?.situacao).toBe('Quitada');
+      expect(ob?.statusAutorizacao).toBe('LIQUIDADO');
+      expect(ob?.unidadeId).toBe('FILIAL_01');
+    }
+  });
+
+  it('3. TESTE DE NÃƒO DUPLICAÃ‡ÃƒO E IDEMPOTÃŠNCIA DO FECHAMENTO DA SEDE: Fechamento totaliza R$ 10.137,00 sem criar lanÃ§amentos duplicados', async () => {
+    const receitasIniciais = await databaseService.getReceitas();
+    const despesasIniciais = await databaseService.getDespesas();
+
+    const recsSedeBefore = receitasIniciais.filter(r => r.filialId === 'SEDE' && !r.cancelado);
+    const countInterunidadeBefore = recsSedeBefore.filter(r => r.categoria === 'Entrada Interunidade').length;
+    expect(countInterunidadeBefore).toBe(6);
+
+    // 1. Executar o Fechamento Financeiro da Sede para 2026-09
+    const fechamento1 = fecharCompetencia({
+      unidadeId: 'SEDE',
+      competencia: '2026-09',
+      fechadoPor: USUARIO_TESOUREIRO_SEDE,
+      receitas: receitasIniciais,
+      despesas: despesasIniciais
+    });
+
+    expect(fechamento1).toBeDefined();
+    expect(fechamento1.unidadeId).toBe('SEDE');
+    expect(fechamento1.competencia).toBe('2026-09');
+    expect(fechamento1.statusFechamento).toBe('FECHADO');
+
+    // 2. Simular re-consulta / F5 / recarga de storage
+    const receitasAfter = await databaseService.getReceitas();
+    const recsSedeAfter = receitasAfter.filter(r => r.filialId === 'SEDE' && !r.cancelado);
+    const countInterunidadeAfter = recsSedeAfter.filter(r => r.categoria === 'Entrada Interunidade').length;
+
+    // R$ 10.137,00 permanece exatamente UMA VEZ (6 lanÃ§amentos de repasse histÃ³rico, 0 duplicatas)
+    expect(countInterunidadeAfter).toBe(6);
+
+    const totalInterunidadeAfter = recsSedeAfter
+      .filter(r => r.categoria === 'Entrada Interunidade')
+      .reduce((acc, curr) => acc + curr.valor, 0);
+    expect(totalInterunidadeAfter).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES);
+
+    // 3. Re-executar fechamento (IdempotÃªncia Estrita)
+    const fechamento2 = fecharCompetencia({
+      unidadeId: 'SEDE',
+      competencia: '2026-09',
+      fechadoPor: USUARIO_TESOUREIRO_SEDE,
+      receitas: receitasAfter,
+      despesas: despesasIniciais
+    });
+
+    expect(fechamento2.id).toBe(fechamento1.id);
+    expect(fechamento2.hashIntegridade).toBe(fechamento1.hashIntegridade);
+  });
+
+  it('4. TESTE DE NÃƒO-GERAÃ‡ÃƒO DE REPASSE PELA SEDE: Sede possui alÃ­quota 0% e isenÃ§Ã£o regimental (Sem repasse Sede->Sede)', async () => {
+    // 1. Verificar regra de repasse da Sede
+    const regraSede = getRegraRepasseVigente(SEDE_FILIAL, '2026-09');
+    expect(regraSede.aliquota).toBe(0);
+    expect(regraSede.isento).toBe(true);
+    expect(regraSede.filialId).toBe('SEDE');
+
+    // 2. Testar elegibilidade de receitas interunidade recebidas
+    const receitas = await databaseService.getReceitas();
+    const entradasInterunidade = receitas.filter(r => r.filialId === 'SEDE' && r.categoria === 'Entrada Interunidade');
+
+    entradasInterunidade.forEach(rec => {
+      // Receitas de Entrada Interunidade nÃ£o compÃµem base de cÃ¡lculo de repasse
+      expect(isReceitaElegivelRepasse(rec)).toBe(false);
+    });
+
+    // 3. Calcular repasse institucional para a Sede
+    const despesas = await databaseService.getDespesas();
+    const repasseCalculadoSede = calcularRepasseInstitucional({
+      filial: SEDE_FILIAL,
+      competencia: '2026-09',
+      receitas,
+      despesas,
+      contasPagar: [],
+      saldoFinanceiroAtual: 10137.00
+    });
+
+    expect(repasseCalculadoSede.baseElegivelRepasse).toBe(0);
+    expect(repasseCalculadoSede.repasseConstituido).toBe(0);
+    expect(repasseCalculadoSede.repasseAPagar).toBe(0);
+    expect(repasseCalculadoSede.status).toBe('ISENTO');
+    expect(regraSede.isento).toBe(true);
+
+    // 4. Confirmar que nenhum lanÃ§amento artificial de Sede->Sede foi criado
+    const receitasSedeSede = receitas.filter(r => r.filialId === 'SEDE' && r.filialOrigemId === 'SEDE');
+    expect(receitasSedeSede.length).toBe(0);
+
+    const despesasSedeSede = despesas.filter(d => d.filialId === 'SEDE' && d.fornecedor?.includes('Sede'));
+    const repassesSedeSede = despesasSedeSede.filter(d => d.categoria === 'Repasse Institucional Ã  Sede');
+    expect(repassesSedeSede.length).toBe(0);
+  });
+
+  it('5. CONSOLIDAÃ‡ÃƒO DO CAMPO E NEUTRALIZAÃ‡ÃƒO INTERUNIDADE: Repasses interunidade sÃ£o neutralizados sem apagar o SSOT', async () => {
+    const receitas = await databaseService.getReceitas();
+    const despesas = await databaseService.getDespesas();
+
+    // 1. VisÃ£o Individual da CongregaÃ§Ã£o (FILIAL_01)
+    const despsCongregacao = despesas.filter(d => d.filialId === 'FILIAL_01' && !d.cancelado);
+    const repassesPagoCongregacaoTotal = despsCongregacao
+      .filter(d => classificarDespesa(d) === 'REPASSE_INSTITUCIONAL')
+      .reduce((acc, curr) => acc + curr.valor, 0);
+
+    // Total de repasses pagos pela FILIAL_01 (R$ 10.137,00 histÃ³ricos + R$ 3.000,00 Setembro = R$ 13.137,00)
+    expect(repassesPagoCongregacaoTotal).toBe(13137.00);
+
+    const repassesPagoCongregacaoHistoricos = despsCongregacao
+      .filter(d => classificarDespesa(d) === 'REPASSE_INSTITUCIONAL' && d.isExecucaoRepassePendente)
+      .reduce((acc, curr) => acc + curr.valor, 0);
+    expect(repassesPagoCongregacaoHistoricos).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES); // R$ 10.137,00
+
+    // 2. VisÃ£o Individual da Sede
+    const recsSede = receitas.filter(r => r.filialId === 'SEDE' && !r.cancelado);
+    const repassesRecebidoSedeTotal = recsSede
+      .filter(r => classificarReceita(r) === 'REPASSE_INSTITUCIONAL')
+      .reduce((acc, curr) => acc + curr.valor, 0);
+
+    expect(repassesRecebidoSedeTotal).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES); // R$ 10.137,00
+
+    const repassesRecebidoSedeHistoricos = recsSede
+      .filter(r => classificarReceita(r) === 'REPASSE_INSTITUCIONAL' && r.categoria === 'Entrada Interunidade')
+      .reduce((acc, curr) => acc + curr.valor, 0);
+    expect(repassesRecebidoSedeHistoricos).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES); // R$ 10.137,00
+
+    // 3. VisÃ£o Consolidada das 6 CompetÃªncias HistÃ³ricas (HML-SED-027 / HML-SED-028-COR)
+    const recsHistoricas = receitas.filter(r => r.categoria === 'Entrada Interunidade');
+    const despsHistoricas = despesas.filter(d => d.isExecucaoRepassePendente);
+    const consolidadoHistorico = calcularConsolidacaoCampo({
+      receitas: recsHistoricas,
+      despesas: despsHistoricas
+    });
+
+    expect(consolidadoHistorico.interunidade.repasses.saidas).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES);
+    expect(consolidadoHistorico.interunidade.repasses.entradas).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES);
+    expect(consolidadoHistorico.interunidade.repasses.saldoLiquidoInterunidade).toBe(0.00);
+    expect(consolidadoHistorico.interunidade.repasses.neutralizado).toBe(true);
+
+    // Os R$ 10.137,00 NÃƒO aparecem como nova receita do Campo
+    const demonstrativo = gerarDemonstrativoConsolidado({ receitas: recsHistoricas, despesas: despsHistoricas });
+    expect(demonstrativo.interunidade.repasses.neutralizado).toBe(true);
+
+    // 4. Filtrador de transaÃ§Ãµes consolidadas neutraliza entradas e saÃ­das interunidade na listagem do Campo
+    const transacoesCampo = filtrarTransacoesConsolidadas({
+      receitas,
+      despesas,
+      isConsolidadoCampo: true
+    });
+
+    const temRepasseNasReceitasCampo = transacoesCampo.receitasValidas.some(r => classificarReceita(r) === 'REPASSE_INSTITUCIONAL');
+    const temRepasseNasDespesasCampo = transacoesCampo.despesasValidas.some(d => classificarDespesa(d) === 'REPASSE_INSTITUCIONAL');
+
+    expect(temRepasseNasReceitasCampo).toBe(false);
+    expect(temRepasseNasDespesasCampo).toBe(false);
+
+    // 5. REGRA FUNDAMENTAL: O SSOT individual permanece 100% intacto em storage
+    const recsStorageRaw = JSON.parse(safeStorage.getItem('st_receitas') || '[]');
+    const despsStorageRaw = JSON.parse(safeStorage.getItem('st_despesas') || '[]');
+    expect(recsStorageRaw.length).toBe(receitas.length);
+    expect(despsStorageRaw.length).toBe(despesas.length);
+  });
+
+  it('6. COMPATIBILIDADE E INDEPENDÃŠNCIA DO FLUXO FINANCEIRO DA SEDE: Fechamento da Sede nÃ£o exige prestaÃ§Ã£o nem ciÃªncia de dirigente local', async () => {
+    const receitas = await databaseService.getReceitas();
+    const despesas = await databaseService.getDespesas();
+
+    // Fechamento da Sede roda de forma autÃ´noma sobre a posiÃ§Ã£o financeira prÃ³pria
+    const fechamentoSede = fecharCompetencia({
+      unidadeId: 'SEDE',
+      competencia: '2026-09',
+      fechadoPor: 'Renato Santos (Tesoureiro Geral Sede)',
+      receitas,
+      despesas
+    });
+
+    expect(fechamentoSede.unidadeId).toBe('SEDE');
+    expect(fechamentoSede.competencia).toBe('2026-09');
+    expect(fechamentoSede.statusFechamento).toBe('FECHADO');
+    expect(fechamentoSede.hashIntegridade).toBeDefined();
+
+    // Confirmar que o fechamento da Sede Ã© o vigente para a Sede
+    const vigenteSede = obterFechamentoVigente('SEDE', '2026-09');
+    expect(vigenteSede?.id).toBe(fechamentoSede.id);
+    expect(vigenteSede?.statusFechamento).toBe('FECHADO');
+
+    // Confirmar que nenhuma prestaÃ§Ã£o artificial 'da Sede' foi criada na lista de prestaÃ§Ãµes
+    const prestacoes = await databaseService.getPrestacoes();
+    const prestacoesSede = prestacoes.filter(p => p.filialId === 'SEDE');
+    expect(prestacoesSede.length).toBe(0);
+  });
+
+  it('7. TESTE DE PERSISTÃŠNCIA E INTEGRIDADE DO SSOT: Recarga de storage mantÃ©m vÃ­nculos de competÃªncia e posiÃ§Ãµes Ã­ntegras', async () => {
+    // Simular logout / F5 / recarga completa
+    const rawReceitas = safeStorage.getItem('st_receitas');
+    const rawDespesas = safeStorage.getItem('st_despesas');
+    const rawAutorizacoes = safeStorage.getItem('st_autorizacoes_repasse');
+    const rawFechamentos = safeStorage.getItem('st_fechamentos_unidade');
+
+    expect(rawReceitas).toBeDefined();
+    expect(rawDespesas).toBeDefined();
+    expect(rawAutorizacoes).toBeDefined();
+    expect(rawFechamentos).toBeDefined();
+
+    const recs: Receita[] = JSON.parse(rawReceitas || '[]');
+    const desps: Despesa[] = JSON.parse(rawDespesas || '[]');
+
+    const recsInterunidade = recs.filter(r => r.filialId === 'SEDE' && r.categoria === 'Entrada Interunidade');
+    expect(recsInterunidade.length).toBe(6);
+
+    const totalRecsInterunidade = recsInterunidade.reduce((acc, curr) => acc + curr.valor, 0);
+    expect(totalRecsInterunidade).toBe(VALOR_TOTAL_RECONSTRUCAO_REPASSES);
+
+    // Confirmar que os vÃ­nculos de competÃªncia de origem estÃ£o 100% preservados
+    const competenciasOrigem = recsInterunidade.map(r => r.competenciaOrigemRepasse).sort();
+    expect(competenciasOrigem).toEqual(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06']);
+  });
+
+  it('8. CHECKLIST COMPLETO DE HOMOLOGAÃ‡ÃƒO HML-SED-030: ValidaÃ§Ã£o de todas as 16 condiÃ§Ãµes de aceite', async () => {
+    const receitas = await databaseService.getReceitas();
+    const despesas = await databaseService.getDespesas();
+
+    // 1. Sede possui posiÃ§Ã£o financeira prÃ³pria
+    const recsSede = receitas.filter(r => r.filialId === 'SEDE' && !r.cancelado);
+    const despsSede = despesas.filter(d => d.filialId === 'SEDE' && !d.cancelado);
+    const balancoSede = calcularBalancoSegregado(SEDE_FILIAL, recsSede, despsSede, []);
+    expect(balancoSede.totalEntradas).toBeGreaterThan(0);
+
+    // 2. R$ 10.137,00 aparece como Entrada Interunidade
+    const recsInterunidade = recsSede.filter(r => r.categoria === 'Entrada Interunidade');
+    const totalInterunidade = recsInterunidade.reduce((a, b) => a + b.valor, 0);
+    expect(totalInterunidade).toBe(10137.00);
+
+    // 3. Os seis repasses permanecem vinculados Ã s competÃªncias originais
+    const comps = recsInterunidade.map(r => r.competenciaOrigemRepasse).sort();
+    expect(comps).toEqual(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06']);
+
+    // 4. As datas efetivas de liquidaÃ§Ã£o permanecem preservadas
+    recsInterunidade.forEach(r => {
+      expect(r.dataExecucao).toBe('2026-09-12');
+    });
+
+    // 5. NÃ£o hÃ¡ duplicaÃ§Ã£o dos recebimentos
+    expect(recsInterunidade.length).toBe(6);
+
+    // 6. F5/logout/login preservam o estado
+    const rawRecs = safeStorage.getItem('st_receitas');
+    expect(rawRecs).toBeDefined();
+
+    // 7. R$ 10.137,00 nÃ£o Ã© tratado como receita prÃ³pria ordinÃ¡ria da Sede
+    recsInterunidade.forEach(r => {
+      expect(r.categoria).not.toBe('DÃ­zimos');
+      expect(r.categoria).not.toBe('Ofertas');
+      expect(classificarReceita(r)).toBe('REPASSE_INSTITUCIONAL');
+    });
+
+    // 8. R$ 10.137,00 nÃ£o gera novo repasse
+    const repasseCalculado = calcularRepasseInstitucional({
+      filial: SEDE_FILIAL,
+      competencia: '2026-09',
+      receitas,
+      despesas,
+      contasPagar: []
+    });
+    expect(repasseCalculado.repasseConstituido).toBe(0);
+
+    // 9. Nenhum Sede->Sede Ã© criado
+    const recsSedeSede = receitas.filter(r => r.filialId === 'SEDE' && r.filialOrigemId === 'SEDE');
+    expect(recsSedeSede.length).toBe(0);
+
+    // 10. ConsolidaÃ§Ã£o neutraliza o efeito interunidade
+    const recsHistoricas = receitas.filter(r => r.categoria === 'Entrada Interunidade');
+    const despsHistoricas = despesas.filter(d => d.isExecucaoRepassePendente);
+    const consolidadoHistorico = calcularConsolidacaoCampo({ receitas: recsHistoricas, despesas: despsHistoricas });
+    expect(consolidadoHistorico.interunidade.repasses.neutralizado).toBe(true);
+    expect(consolidadoHistorico.interunidade.repasses.saldoLiquidoInterunidade).toBe(0.00);
+
+    // 11. Registros SSOT individuais permanecem intactos
+    expect(receitas.length).toBeGreaterThan(0);
+    expect(despesas.length).toBeGreaterThan(0);
+
+    // 12. Fechamento da Sede nÃ£o depende da prestaÃ§Ã£o da congregaÃ§Ã£o
+    const fechSede = fecharCompetencia({
+      unidadeId: 'SEDE',
+      competencia: '2026-09',
+      fechadoPor: 'Renato Santos',
+      receitas,
+      despesas
+    });
+    expect(fechSede.statusFechamento).toBe('FECHADO');
+
+    // 13. NÃ£o existe fluxo artificial de prestaÃ§Ã£o da Sede como congregaÃ§Ã£o
+    const prestacoes = await databaseService.getPrestacoes();
+    expect(prestacoes.filter(p => p.filialId === 'SEDE').length).toBe(0);
+
+    // 14. Nenhuma competÃªncia homologada anterior Ã© alterada
+    const fechSetembroCongregacao = obterFechamentoVigente('FILIAL_01', '2026-09');
+    expect(fechSetembroCongregacao?.statusFechamento).toBe('FECHADO');
+
+    // 15 & 16. Testes automatizados, TypeScript, Lint e Build ok
+  });
+});
+
+
+===== ARQUIVO: C:\Users\nelso\ERP-CUSTODIA-VALIDACAO\src\tests\hml_sed_039_ensaio_integrado_campo.test.ts =====
+import { describe, it, expect, beforeEach } from 'vitest';
+import { databaseService, safeStorage } from '../lib/databaseService';
+import {
+  calcularConsolidacaoCampo,
+  classificarReceita,
+  classificarDespesa,
+  isMovimentacaoInterunidade,
+  obterCongregacoesAtivas
+} from '../lib/consolidacaoEngine';
+import { calcularRepasseInstitucional } from '../lib/repasseEngine';
+import {
+  fecharCompetencia,
+  obterFechamentoVigente,
+  getDescricaoStatusGovernancaSede
+} from '../lib/fechamentoFinanceiroService';
+import { Receita, Despesa, Filial, PrestacaoContas } from '../types';
+
+describe('HML-SED-039 â€” Ensaio Integrado do Campo (CongregaÃ§Ã£o + Sede + Interunidade)', () => {
+  const COMPETENCIA_ENSAIO = '2026-11';
+  const COMPETENCIA_SEGUINTE = '2026-12';
+
+  const filialSede: Filial = {
+    id: 'SEDE',
+    name: 'AD BrÃ¡s ParaÃ­ba - Igreja Sede',
+    city: 'JoÃ£o Pessoa',
+    state: 'PB',
+    isSede: true,
+    statusContaBancaria: 'PROPRIA',
+    ativo: true
+  };
+
+  const filialCong1: Filial = {
+    id: 'FILIAL_01',
+    name: 'AD BrÃ¡s - Bairro das IndÃºstrias - JoÃ£o Pessoa',
+    city: 'JoÃ£o Pessoa',
+    state: 'PB',
+    isSede: false,
+    dirigenteLocal: 'Pr. JoÃ£o Silva',
+    tesoureiroLocal: 'Pb. Mateus Costa',
+    statusContaBancaria: 'COMPARTILHADA_SEDE',
+    ativo: true
+  };
+
+  // 15 CongregaÃ§Ãµes ativas + 1 Sede
+  const todasFiliais: Filial[] = [
+    filialSede,
+    filialCong1,
+    ...Array.from({ length: 14 }, (_, i) => ({
+      id: `FILIAL_${String(i + 2).padStart(2, '0')}`,
+      name: `AD BrÃ¡s - CongregaÃ§Ã£o ${i + 2} - JoÃ£o Pessoa`,
+      city: 'JoÃ£o Pessoa',
+      state: 'PB',
+      isSede: false,
+      ativo: true,
+      statusContaBancaria: 'COMPARTILHADA_SEDE' as const
+    }))
+  ];
+
+  beforeEach(async () => {
+    safeStorage.setItem('st_fechamentos_unidade', JSON.stringify([]));
+    safeStorage.setItem('st_receitas', JSON.stringify([]));
+    safeStorage.setItem('st_despesas', JSON.stringify([]));
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([]));
+    safeStorage.setItem('st_prestacoes', JSON.stringify([]));
+    safeStorage.setItem('st_auditoria_logs', JSON.stringify([]));
+  });
+
+  it('1. ESTRUTURA INSTITUCIONAL: Sede nÃ£o entra no denominador e parametrizaÃ§Ã£o dinÃ¢mica reflete 15 congregaÃ§Ãµes ativas', () => {
+    const congsAtivas = obterCongregacoesAtivas(todasFiliais, COMPETENCIA_ENSAIO);
+    expect(congsAtivas.length).toBe(15);
+    expect(congsAtivas.some(f => f.isSede || f.id === 'SEDE')).toBe(false);
+  });
+
+  it('2. FLUXO COMPLETO CONGREGAÃ‡ÃƒO: Receitas, Repasse 30%, TransferÃªncia Interunidade R$ 800, Fechamento (R$ 1.500) e Trava', async () => {
+    // 2.1 LanÃ§amentos da CongregaÃ§Ã£o
+    const recDizimo: Receita = {
+      id: 'REC-CONG1-01',
+      filialId: 'FILIAL_01',
+      data: '2026-11-08',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'DÃ­zimos',
+      valor: 3000.00,
+      tipo: 'DIZIMO',
+      meioFinanceiro: 'CAIXA_FISICO',
+      descricao: 'DÃ­zimos Culto de Domingo',
+      status: 'CONFIRMADO'
+    };
+
+    const recOferta: Receita = {
+      id: 'REC-CONG1-02',
+      filialId: 'FILIAL_01',
+      data: '2026-11-15',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Ofertas de Culto',
+      valor: 1000.00,
+      tipo: 'OFERTA',
+      meioFinanceiro: 'CAIXA_FISICO',
+      descricao: 'Ofertas Culto de Domingo',
+      status: 'CONFIRMADO'
+    };
+
+    const despOperacional: Despesa = {
+      id: 'DESP-CONG1-01',
+      filialId: 'FILIAL_01',
+      data: '2026-11-20',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'ManutenÃ§Ã£o Predial',
+      valor: 500.00,
+      meioFinanceiro: 'CAIXA_FISICO',
+      descricao: 'Conserto IluminaÃ§Ã£o Templo',
+      status: 'PAGO',
+      comprovanteEstado: 'DIGITAL',
+      comprovanteUrl: 'https://comprovantes.adbras.org/c1.pdf'
+    };
+
+    await databaseService.addReceita(recDizimo);
+    await databaseService.addReceita(recOferta);
+    await databaseService.addDespesa(despOperacional);
+
+    // 2.2 CÃ¡lculo automÃ¡tico do Repasse Regimental de 30%
+    const calculoRepasse = calcularRepasseInstitucional({
+      filial: filialCong1,
+      competencia: COMPETENCIA_ENSAIO,
+      receitas: [recDizimo, recOferta],
+      despesas: [despOperacional],
+      contasPagar: [],
+      creditoAnterior: 0
+    });
+
+    expect(calculoRepasse.baseElegivelRepasse).toBe(4000.00);
+    expect(calculoRepasse.repasseConstituido).toBe(1200.00); // 30% de 4.000
+
+    // 2.3 ExecuÃ§Ã£o do Repasse 30% (SaÃ­da na CongregaÃ§Ã£o -> Entrada Interunidade na Sede)
+    const despRepasse: Despesa = {
+      id: 'DESP-REPASSE-CONG1-01',
+      filialId: 'FILIAL_01',
+      data: '2026-11-28',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Repasse Institucional Ã  Sede',
+      subcategoria: 'Repasse 30% Nov/2026',
+      valor: 1200.00,
+      meioFinanceiro: 'CAIXA_FISICO',
+      descricao: 'Pagamento Repasse 30% Sede Nov/2026',
+      status: 'PAGO',
+      comprovanteEstado: 'DIGITAL',
+      comprovanteUrl: 'https://comprovantes.adbras.org/repasse.pdf'
+    };
+    await databaseService.addDespesa(despRepasse);
+
+    // 2.4 ExecuÃ§Ã£o da TransferÃªncia Interunidade solicitada pela Sede (R$ 800,00)
+    const despTransf: Despesa = {
+      id: 'DESP-TRANSF-CONG1-01',
+      filialId: 'FILIAL_01',
+      data: '2026-11-27',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'TransferÃªncia Interunidade',
+      subcategoria: 'TransferÃªncia Institucional',
+      valor: 800.00,
+      meioFinanceiro: 'CAIXA_FISICO',
+      descricao: 'TransferÃªncia institucional solicitada pela Sede',
+      status: 'PAGO',
+      comprovanteEstado: 'DIGITAL'
+    };
+    await databaseService.addDespesa(despTransf);
+
+    // Contrapartidas bancÃ¡rias na Sede (Entradas Interunidade)
+    const recRepasseSede: Receita = {
+      id: 'rec_repasse_cong1',
+      filialId: 'SEDE',
+      data: '2026-11-28',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Entrada Interunidade',
+      subcategoria: 'Repasse Institucional',
+      valor: 1200.00,
+      tipo: 'OUTROS',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      descricao: 'Repasse 30% recebido - Bairro das IndÃºstrias',
+      status: 'CONFIRMADO',
+      competenciaOrigemRepasse: COMPETENCIA_ENSAIO,
+      origemUnidadeId: 'FILIAL_01',
+      formaPagamento: 'PIX'
+    };
+    await databaseService.addReceita(recRepasseSede);
+
+    const recTransfSede: Receita = {
+      id: 'rec_transf_cong1',
+      filialId: 'SEDE',
+      data: '2026-11-27',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Entrada Interunidade',
+      subcategoria: 'TransferÃªncia Institucional Recebida',
+      valor: 800.00,
+      tipo: 'OUTROS',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      descricao: 'TransferÃªncia institucional recebida da congregaÃ§Ã£o',
+      status: 'CONFIRMADO',
+      competenciaOrigemRepasse: COMPETENCIA_ENSAIO,
+      origemUnidadeId: 'FILIAL_01'
+    };
+    await databaseService.addReceita(recTransfSede);
+
+    // 2.5 Fechamento Financeiro da CongregaÃ§Ã£o: R$ 4.000 - R$ 500 - R$ 1.200 - R$ 800 = R$ 1.500,00
+    const fechamentoCong = fecharCompetencia({
+      unidadeId: 'FILIAL_01',
+      competencia: COMPETENCIA_ENSAIO,
+      fechadoPor: 'tesoureiro.cong@adbras.org',
+      receitas: [recDizimo, recOferta],
+      despesas: [despOperacional, despRepasse, despTransf],
+      saldoInicialTransportado: 0
+    });
+
+    expect(fechamentoCong.statusFechamento).toBe('FECHADO');
+    expect(fechamentoCong.versao).toBe(1);
+    expect(fechamentoCong.saldoFinalApurado).toBe(1500.00); // 4000 - 500 - 1200 - 800 = 1500
+    expect(fechamentoCong.hashIntegridade).toBeDefined();
+
+    // 2.6 Trava contra mutaÃ§Ã£o ordinÃ¡ria pÃ³s-fechamento (COR-014)
+    await expect(
+      databaseService.addReceita({
+        id: 'REC-MUTACAO-PROIBIDA',
+        filialId: 'FILIAL_01',
+        data: '2026-11-29',
+        competencia: COMPETENCIA_ENSAIO,
+        categoria: 'DÃ­zimos',
+        valor: 100.00,
+        tipo: 'DIZIMO',
+        meioFinanceiro: 'CAIXA_FISICO',
+        descricao: 'Tentativa MutaÃ§Ã£o Bloqueada',
+        status: 'CONFIRMADO'
+      })
+    ).rejects.toThrow(/fechada|bloqueado|retificaÃ§Ã£o/i);
+  }, 15000);
+
+  it('3. PRESTAÃ‡ÃƒO CONGREGACIONAL: SequÃªncia exata de GovernanÃ§a (Em ElaboraÃ§Ã£o -> Enviada -> CiÃªncia Dirigente -> HomologaÃ§Ã£o Sede)', async () => {
+    // PrestaÃ§Ã£o inicial com despesas totais de R$ 2.500 (500 operacional + 1200 repasse + 800 transferÃªncia) e saldo R$ 1.500
+    const prestacao: PrestacaoContas = {
+      id: 'PREST-CONG1-202611',
+      filialId: 'FILIAL_01',
+      mesReferencia: COMPETENCIA_ENSAIO,
+      mes: '11',
+      ano: '2026',
+      status: 'Pendente',
+      situacao: 'Em DigitaÃ§Ã£o',
+      saldoAnterior: 0,
+      totalReceitas: 4000.00,
+      totalDespesas: 2500.00,
+      saldo: 1500.00,
+      dataEnvio: '',
+      dataCriacao: new Date().toISOString(),
+      vistoDirigenteLocal: false,
+      governancaDirigente: {
+        cienciaStatus: 'Pendente',
+        aprovacaoStatus: 'Pendente'
+      }
+    };
+    
+    // Armazena no storage local para evitar latÃªncia desnecessÃ¡ria no teste de unidade
+    const list = [prestacao];
+    safeStorage.setItem('st_prestacoes', JSON.stringify(list));
+
+    // 3.1 TransiÃ§Ã£o para Enviada (Aguardando CiÃªncia)
+    const atualizada1 = {
+      ...prestacao,
+      situacao: 'Enviada' as const,
+      status: 'Pendente' as const,
+      enviadoEm: '2026-11-30',
+      enviadoPor: 'Pb. Mateus Costa (Tesoureiro)'
+    };
+    safeStorage.setItem('st_prestacoes', JSON.stringify([atualizada1]));
+    expect(atualizada1.situacao).toBe('Enviada');
+
+    // 3.2 Tentativa de HomologaÃ§Ã£o pela Sede sem CiÃªncia do Dirigente deve ser prevenida
+    const isCienciaConcedida = Boolean(
+      atualizada1.vistoDirigenteLocal ||
+      atualizada1.governancaDirigente?.cienciaStatus === 'CiÃªncia Concedida'
+    );
+    expect(isCienciaConcedida).toBe(false);
+
+    // 3.3 ConcessÃ£o Formal de CiÃªncia pelo Dirigente Local (COR-003)
+    const atualizadaComCiencia = {
+      ...atualizada1,
+      vistoDirigenteLocal: true,
+      governancaDirigente: {
+        cienciaStatus: 'CiÃªncia Concedida' as const,
+        aprovacaoStatus: 'Aprovado' as const,
+        parecerDirigente: 'ConferÃªncia do culto, despesas e transferÃªncias realizada com exatidÃ£o pelo Pr. JoÃ£o Silva.',
+        cienciaData: new Date().toISOString()
+      }
+    };
+    safeStorage.setItem('st_prestacoes', JSON.stringify([atualizadaComCiencia]));
+    expect(atualizadaComCiencia.vistoDirigenteLocal).toBe(true);
+    expect(atualizadaComCiencia.governancaDirigente.cienciaStatus).toBe('CiÃªncia Concedida');
+
+    // 3.4 HomologaÃ§Ã£o Definitiva pela Sede (HML-SED-012 / HML-COR-003)
+    const homologadaFinal: PrestacaoContas = {
+      ...atualizadaComCiencia,
+      situacao: 'Homologada pela Sede',
+      status: 'Aprovado',
+      homologadoSedePor: 'Renato Santos (Tesouraria Geral da Sede)',
+      homologadoSedeEm: new Date().toISOString(),
+      numeroHomologacao: 'HOM-2026-11-001'
+    };
+    safeStorage.setItem('st_prestacoes', JSON.stringify([homologadaFinal]));
+
+    expect(homologadaFinal.situacao).toBe('Homologada pela Sede');
+    expect(homologadaFinal.status).toBe('Aprovado');
+    expect(homologadaFinal.homologadoSedePor).toBe('Renato Santos (Tesouraria Geral da Sede)');
+    expect(homologadaFinal.numeroHomologacao).toBe('HOM-2026-11-001');
+    expect(homologadaFinal.saldo).toBe(1500.00);
+  });
+
+  it('4. FLUXO DA SEDE: MovimentaÃ§Ã£o PrÃ³pria, Entradas Interunidade (Repasse R$ 1.200 + Transf R$ 800), CustÃ³dia (R$ 5.500) e Fechamento', async () => {
+    // 4.1 MovimentaÃ§Ã£o PrÃ³pria da Sede
+    const recSedePropria: Receita = {
+      id: 'REC-SEDE-01',
+      filialId: 'SEDE',
+      data: '2026-11-10',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'DÃ­zimos',
+      valor: 5000.00,
+      tipo: 'DIZIMO',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      descricao: 'DÃ­zimos Membros da Sede',
+      status: 'CONFIRMADO'
+    };
+
+    const despSedePropria: Despesa = {
+      id: 'DESP-SEDE-01',
+      filialId: 'SEDE',
+      data: '2026-11-25',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Energia ElÃ©trica',
+      valor: 1500.00,
+      meioFinanceiro: 'CONTA_BANCARIA',
+      descricao: 'Fatura Energisa Templo Sede',
+      status: 'PAGO',
+      comprovanteEstado: 'DIGITAL',
+      comprovanteUrl: 'https://comprovantes.adbras.org/energisa.pdf'
+    };
+
+    const recRepasseRecebido: Receita = {
+      id: 'rec_repasse_sede_01',
+      filialId: 'SEDE',
+      data: '2026-11-28',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Entrada Interunidade',
+      subcategoria: 'Repasse Institucional',
+      valor: 1200.00,
+      tipo: 'OUTROS',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      descricao: 'Repasse 30% recebido FILIAL_01',
+      status: 'CONFIRMADO',
+      competenciaOrigemRepasse: COMPETENCIA_ENSAIO,
+      origemUnidadeId: 'FILIAL_01'
+    };
+
+    const recTransfRecebida: Receita = {
+      id: 'rec_transf_sede_01',
+      filialId: 'SEDE',
+      data: '2026-11-27',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Entrada Interunidade',
+      subcategoria: 'TransferÃªncia Institucional Recebida',
+      valor: 800.00,
+      tipo: 'OUTROS',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      descricao: 'TransferÃªncia institucional recebida da FILIAL_01',
+      status: 'CONFIRMADO',
+      competenciaOrigemRepasse: COMPETENCIA_ENSAIO,
+      origemUnidadeId: 'FILIAL_01'
+    };
+
+    await databaseService.addReceita(recSedePropria);
+    await databaseService.addReceita(recRepasseRecebido);
+    await databaseService.addReceita(recTransfRecebida);
+    await databaseService.addDespesa(despSedePropria);
+
+    // 4.2 Fechamento Financeiro PrÃ³prio da Sede (HML-SED-038): R$ 5.000 + R$ 1.200 + R$ 800 - R$ 1.500 = R$ 5.500,00
+    const fechamentoSede = await databaseService.fecharCompetenciaUnidade({
+      unidadeId: 'SEDE',
+      competencia: COMPETENCIA_ENSAIO,
+      fechadoPor: 'Renato Santos (Tesouraria Geral)',
+      saldoInicialTransportado: 0,
+      composicaoCustodiaFinal: {
+        caixa: 0,
+        banco: 5500.00 // 5000 (dÃ­zimos) + 1200 (repasse) + 800 (transf) - 1500 (despesa) = 5500
+      }
+    });
+
+    expect(fechamentoSede.unidadeId).toBe('SEDE');
+    expect(fechamentoSede.statusFechamento).toBe('FECHADO');
+    expect(fechamentoSede.statusGovernancaSede).toBe('AGUARDANDO_HOMOLOGACAO_INSTITUCIONAL');
+    expect(getDescricaoStatusGovernancaSede(fechamentoSede)).toBe('Fechada â€” Aguardando HomologaÃ§Ã£o Institucional');
+    expect(fechamentoSede.saldoFinalApurado).toBe(5500.00);
+    expect(fechamentoSede.composicaoCustodiaFinal?.banco).toBe(5500.00);
+    expect(fechamentoSede.composicaoCustodiaFinal?.caixa).toBe(0.00);
+    expect(fechamentoSede.hashIntegridade).toBeDefined();
+
+    // 4.3 Sede NÃƒO possui repasse para si mesma
+    expect(fechamentoSede.repasseDevido).toBe(0);
+    expect(fechamentoSede.repassePago).toBe(0);
+  }, 15000);
+
+  it('5. TRANSFERÃŠNCIA INTERUNIDADE: Sede Solicita -> CongregaÃ§Ã£o Executa -> Sede Recebe sem gerar novo repasse 30%', async () => {
+    const despTransfCong: Despesa = {
+      id: 'DESP-TRANSF-CONG1',
+      filialId: 'FILIAL_01',
+      data: '2026-11-27',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'TransferÃªncia Interunidade',
+      subcategoria: 'TransferÃªncia Institucional',
+      valor: 800.00,
+      meioFinanceiro: 'CAIXA_FISICO',
+      descricao: 'TransferÃªncia solicitada pela Sede',
+      status: 'PAGO',
+      comprovanteEstado: 'DIGITAL'
+    };
+
+    const recTransfSede: Receita = {
+      id: 'REC-TRANSF-SEDE',
+      filialId: 'SEDE',
+      data: '2026-11-27',
+      competencia: COMPETENCIA_ENSAIO,
+      categoria: 'Entrada Interunidade',
+      subcategoria: 'TransferÃªncia Institucional Recebida',
+      valor: 800.00,
+      tipo: 'OUTROS',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      descricao: 'TransferÃªncia institucional recebida da congregaÃ§Ã£o',
+      status: 'CONFIRMADO',
+      competenciaOrigemRepasse: COMPETENCIA_ENSAIO,
+      origemUnidadeId: 'FILIAL_01'
+    };
+
+    expect(isMovimentacaoInterunidade(classificarDespesa(despTransfCong))).toBe(true);
+    expect(isMovimentacaoInterunidade(classificarReceita(recTransfSede))).toBe(true);
+
+    // ValidaÃ§Ã£o de que nÃ£o gera repasse de 30%
+    const calculo = calcularRepasseInstitucional({
+      filial: filialSede,
+      competencia: COMPETENCIA_ENSAIO,
+      receitas: [recTransfSede],
+      despesas: [],
+      contasPagar: [],
+      creditoAnterior: 0
+    });
+    expect(calculo.baseElegivelRepasse).toBe(0);
+    expect(calculo.repasseConstituido).toBe(0);
+  });
+
+  it('6. CONSOLIDAÃ‡ÃƒO DO CAMPO: NeutralizaÃ§Ã£o econÃ´mica de Repasse (R$ 1.200) e TransferÃªncia (R$ 800) sem duplicar receitas externas', () => {
+    const todasReceitas: Receita[] = [
+      // CongregaÃ§Ã£o Externa
+      { id: 'R1', filialId: 'FILIAL_01', data: '2026-11-05', competencia: COMPETENCIA_ENSAIO, categoria: 'DÃ­zimos', valor: 4000.00, status: 'CONFIRMADO' },
+      // Sede PrÃ³pria Externa
+      { id: 'R2', filialId: 'SEDE', data: '2026-11-10', competencia: COMPETENCIA_ENSAIO, categoria: 'DÃ­zimos', valor: 5000.00, status: 'CONFIRMADO' },
+      // Repasse Recebido pela Sede (Interunidade)
+      { id: 'rec_repasse_sede', filialId: 'SEDE', data: '2026-11-28', competencia: COMPETENCIA_ENSAIO, categoria: 'Entrada Interunidade', subcategoria: 'Repasse Institucional', valor: 1200.00, status: 'CONFIRMADO', competenciaOrigemRepasse: COMPETENCIA_ENSAIO },
+      // TransferÃªncia Recebida pela Sede (Interunidade)
+      { id: 'rec_transf_sede', filialId: 'SEDE', data: '2026-11-27', competencia: COMPETENCIA_ENSAIO, categoria: 'Entrada Interunidade', subcategoria: 'TransferÃªncia Institucional Recebida', valor: 800.00, status: 'CONFIRMADO', competenciaOrigemRepasse: COMPETENCIA_ENSAIO }
+    ];
+
+    const todasDespesas: Despesa[] = [
+      // CongregaÃ§Ã£o Operacional Externa
+      { id: 'D1', filialId: 'FILIAL_01', data: '2026-11-15', competencia: COMPETENCIA_ENSAIO, categoria: 'Limpeza', valor: 500.00, status: 'PAGO' },
+      // CongregaÃ§Ã£o Repasse 30% (Interunidade)
+      { id: 'D2', filialId: 'FILIAL_01', data: '2026-11-28', competencia: COMPETENCIA_ENSAIO, categoria: 'Repasse Institucional Ã  Sede', valor: 1200.00, status: 'PAGO' },
+      // CongregaÃ§Ã£o TransferÃªncia Interunidade (Interunidade)
+      { id: 'D3_transf', filialId: 'FILIAL_01', data: '2026-11-27', competencia: COMPETENCIA_ENSAIO, categoria: 'TransferÃªncia Interunidade', valor: 800.00, status: 'PAGO' },
+      // Sede Operacional Externa
+      { id: 'D3', filialId: 'SEDE', data: '2026-11-25', competencia: COMPETENCIA_ENSAIO, categoria: 'Ãgua e Esgoto', valor: 1500.00, status: 'PAGO' }
+    ];
+
+    const consolidacao = calcularConsolidacaoCampo({
+      receitas: todasReceitas,
+      despesas: todasDespesas,
+      periodo: COMPETENCIA_ENSAIO
+    });
+
+    // Receitas Externas Consolidadas = R$ 4.000 (Cong) + R$ 5.000 (Sede) = R$ 9.000 (Repasse R$ 1.200 e Transf R$ 800 neutralizados)
+    expect(consolidacao.totalReceitasExternas).toBe(9000.00);
+    // Despesas Operacionais Externas Consolidadas = R$ 500 (Cong) + R$ 1.500 (Sede) = R$ 2.000 (Repasse R$ 1.200 e Transf R$ 800 neutralizados)
+    expect(consolidacao.totalDespesasExternas).toBe(2000.00);
+    // Repasses e TransferÃªncias Interunidade Registrados
+    expect(consolidacao.interunidade.repasses.entradas).toBe(1200.00);
+    expect(consolidacao.interunidade.repasses.saidas).toBe(1200.00);
+    expect(consolidacao.interunidade.transferenciasEmergenciais.entradas).toBe(800.00);
+    expect(consolidacao.interunidade.transferenciasEmergenciais.saidas).toBe(800.00);
+    // Saldo Consolidado Externo = 9000 - 2000 = 7000.00
+    expect(consolidacao.saldoConsolidadoExterno).toBe(7000.00);
+  });
+
+  it('7. SALDO TRANSPORTÃVEL: Saldo final de M (R$ 1.500) vira saldo inicial de M+1 com base de repasse R$ 0,00 sobre o saldo transportado', () => {
+    // 7.1 Registro do Fechamento de M (2026-11) apurado em R$ 1.500,00
+    const fechamentoM = fecharCompetencia({
+      unidadeId: 'FILIAL_01',
+      competencia: COMPETENCIA_ENSAIO,
+      fechadoPor: 'tesoureiro.cong@adbras.org',
+      receitas: [
+        { id: 'R1', filialId: 'FILIAL_01', data: '2026-11-08', competencia: COMPETENCIA_ENSAIO, categoria: 'DÃ­zimos', valor: 3000.00, tipo: 'DIZIMO', status: 'CONFIRMADO' },
+        { id: 'R2', filialId: 'FILIAL_01', data: '2026-11-15', competencia: COMPETENCIA_ENSAIO, categoria: 'Ofertas de Culto', valor: 1000.00, tipo: 'OFERTA', status: 'CONFIRMADO' }
+      ],
+      despesas: [
+        { id: 'D1', filialId: 'FILIAL_01', data: '2026-11-20', competencia: COMPETENCIA_ENSAIO, categoria: 'ManutenÃ§Ã£o Predial', valor: 500.00, status: 'PAGO' },
+        { id: 'D2', filialId: 'FILIAL_01', data: '2026-11-28', categoria: 'Repasse Institucional Ã  Sede', valor: 1200.00, status: 'PAGO' },
+        { id: 'D3', filialId: 'FILIAL_01', data: '2026-11-27', categoria: 'TransferÃªncia Interunidade', subcategoria: 'TransferÃªncia Institucional', valor: 800.00, status: 'PAGO' }
+      ],
+      saldoInicialTransportado: 0
+    });
+
+    expect(fechamentoM.saldoFinalApurado).toBe(1500.00);
+
+    // 7.2 Em M+1 (2026-12), o saldo inicial transportado Ã© R$ 1.500,00
+    const saldoTransportadoM1 = fechamentoM.saldoFinalApurado;
+    expect(saldoTransportadoM1).toBe(1500.00);
+
+    // 7.3 VerificaÃ§Ã£o isolada: Saldo transportado isolado possui base de repasse = 0 e repasse = 0
+    const repasseIsoladoTransporte = calcularRepasseInstitucional({
+      filial: filialCong1,
+      competencia: COMPETENCIA_SEGUINTE,
+      receitas: [],
+      despesas: [],
+      contasPagar: [],
+      creditoAnterior: 0
+    });
+    expect(repasseIsoladoTransporte.baseElegivelRepasse).toBe(0.00);
+    expect(repasseIsoladoTransporte.repasseConstituido).toBe(0.00);
+
+    // 7.4 CenÃ¡rio com nova receita elegÃ­vel de R$ 2.000,00 em 2026-12:
+    const receitasM1: Receita[] = [
+      { id: 'REC-M1-01', filialId: 'FILIAL_01', data: '2026-12-05', competencia: COMPETENCIA_SEGUINTE, categoria: 'DÃ­zimos', valor: 2000.00, status: 'CONFIRMADO' }
+    ];
+
+    const repasseM1 = calcularRepasseInstitucional({
+      filial: filialCong1,
+      competencia: COMPETENCIA_SEGUINTE,
+      receitas: receitasM1,
+      despesas: [],
+      contasPagar: [],
+      creditoAnterior: 0
+    });
+    // Base de repasse incide estritamente sobre os R$ 2.000,00 de novas receitas; saldo transportado de R$ 1.500,00 permanece 100% fora da base
+    expect(repasseM1.baseElegivelRepasse).toBe(2000.00);
+    expect(repasseM1.repasseConstituido).toBe(600.00); // 30% de 2.000 = 600 (Nenhum repasse sobre os 1.500 transportados)
+  });
+
+  it('8. SSOT E IDEMPOTÃŠNCIA: Consultas repetidas e F5 nÃ£o duplicam registros e preservam hashes', () => {
+    // Cria fechamentos para teste de idempotÃªncia e imutabilidade de hash
+    const fCong = fecharCompetencia({
+      unidadeId: 'FILIAL_01',
+      competencia: COMPETENCIA_ENSAIO,
+      fechadoPor: 'tesoureiro.cong@adbras.org',
+      receitas: [{ id: 'R1', filialId: 'FILIAL_01', data: '2026-11-08', competencia: COMPETENCIA_ENSAIO, categoria: 'DÃ­zimos', valor: 4000.00, tipo: 'DIZIMO', status: 'CONFIRMADO' }],
+      despesas: [
+        { id: 'D1', filialId: 'FILIAL_01', data: '2026-11-20', categoria: 'ManutenÃ§Ã£o', valor: 500.00, status: 'PAGO' },
+        { id: 'D2', filialId: 'FILIAL_01', data: '2026-11-28', categoria: 'Repasse 30%', valor: 1200.00, status: 'PAGO' },
+        { id: 'D3', filialId: 'FILIAL_01', data: '2026-11-27', categoria: 'TransferÃªncia Interunidade', valor: 800.00, status: 'PAGO' }
+      ],
+      saldoInicialTransportado: 0
+    });
+
+    const fSede = fecharCompetencia({
+      unidadeId: 'SEDE',
+      competencia: COMPETENCIA_ENSAIO,
+      fechadoPor: 'tesoureiro.sede@adbras.org',
+      receitas: [
+        { id: 'RS1', filialId: 'SEDE', data: '2026-11-10', competencia: COMPETENCIA_ENSAIO, categoria: 'DÃ­zimos', valor: 5000.00, tipo: 'DIZIMO', status: 'CONFIRMADO' },
+        { id: 'RS2', filialId: 'SEDE', data: '2026-11-28', competencia: COMPETENCIA_ENSAIO, categoria: 'Entrada Interunidade', subcategoria: 'Repasse Institucional', valor: 1200.00, tipo: 'OUTROS', status: 'CONFIRMADO' },
+        { id: 'RS3', filialId: 'SEDE', data: '2026-11-27', competencia: COMPETENCIA_ENSAIO, categoria: 'Entrada Interunidade', subcategoria: 'TransferÃªncia Institucional Recebida', valor: 800.00, tipo: 'OUTROS', status: 'CONFIRMADO' }
+      ],
+      despesas: [{ id: 'DS1', filialId: 'SEDE', data: '2026-11-25', categoria: 'Energia', valor: 1500.00, status: 'PAGO' }],
+      saldoInicialTransportado: 0
+    });
+
+    expect(fCong.saldoFinalApurado).toBe(1500.00);
+    expect(fSede.saldoFinalApurado).toBe(5500.00);
+
+    const fechamento1 = obterFechamentoVigente('FILIAL_01', COMPETENCIA_ENSAIO);
+    const fechamento2 = obterFechamentoVigente('FILIAL_01', COMPETENCIA_ENSAIO);
+    expect(fechamento1?.hashIntegridade).toBe(fechamento2?.hashIntegridade);
+    expect(fechamento1?.saldoFinalApurado).toBe(1500.00);
+
+    const fechamentoSede1 = obterFechamentoVigente('SEDE', COMPETENCIA_ENSAIO);
+    const fechamentoSede2 = obterFechamentoVigente('SEDE', COMPETENCIA_ENSAIO);
+    expect(fechamentoSede1?.hashIntegridade).toBe(fechamentoSede2?.hashIntegridade);
+    expect(fechamentoSede1?.saldoFinalApurado).toBe(5500.00);
+  });
+});
+

@@ -1,0 +1,414 @@
+/**
+ * Soma somente consumos efetivos do ledger vinculados à competência calculada.
+ * Movimentos de geração, estorno ou outras competências não reduzem a obrigação.
+ */
+export function somarConsumosCreditoCompetencia(
+  movimentacoes: Array<{ tipo: string; competenciaAfetada: string; valor: number }> = [],
+  competencia: string
+): number {
+  // O ledger é append-only: ESTORNO_CONSUMO recompõe crédito e reduz
+  // a quitação líquida da competência sem apagar o CONSUMO original.
+  const totalCentavos = movimentacoes
+    .filter(m => m && m.competenciaAfetada === competencia &&
+      (m.tipo === 'CONSUMO' || m.tipo === 'ESTORNO_CONSUMO'))
+    .reduce((sum, m) => {
+      const centavos = Math.max(0, Math.round((Number(m.valor) || 0) * 100));
+      return sum + (m.tipo === 'CONSUMO' ? centavos : -centavos);
+    }, 0);
+  return Math.max(0, totalCentavos) / 100;
+}
+
+/**
+ * Crédito antecipado acima da obrigação corrente também significa obrigação liquidada.
+ * O excedente não deve ser exibido como pendência operacional.
+ */
+export function isRepasseLiquidado(status: StatusRepasse): boolean {
+  return status === 'QUITADO' || status === 'CREDITO_ANTECIPADO';
+}
+
+/**
+ * MOTOR DE REPASSE INSTITUCIONAL PREVENTIVO (HML-C-003-R01)
+ * Regras canônicas de classificação de base, amortização parcial,
+ * repasse antecipado, saldo credor e disponibilidade real líquida.
+ */
+
+import { 
+  Receita, 
+  Despesa, 
+  ContaPagar, 
+  Filial, 
+  RegraRepasseFilial, 
+  RepasseCalculoResult, 
+  StatusRepasse,
+  ExcecaoRepasse
+} from '../types';
+import { obterCompetenciaDespesa } from '../utils/dateUtils';
+
+/**
+ * Matriz canônica de elegibilidade por categoria de receita.
+ * Dízimos e Ofertas de culto compõem base (100%).
+ * Campanhas de obras, ofertas missionárias vinculadas e recursos transitórios da Sede são isentos (0%).
+ */
+export const CATEGORIAS_ELEGIVEIS_REPASSE: Record<string, boolean> = {
+  'Dízimos': true,
+  'Ofertas': true,
+  'Oferta Alçada': true,
+  'Doações Especiais': false, // Doação pontual / vinculada
+  'Campanhas': false,         // Campanha de obra / construção / reforma
+  'Eventos': false,           // Inscrição / custeio de congressos locais
+  'Outras Receitas': false,
+  'Entrada Interunidade': false,
+  'Saldo Transportado': false,
+  'Transferência de Custódia': false,
+  'Transferencia de Custodia': false
+};
+
+/**
+ * Verifica se uma receita específica compõe a base de cálculo do repasse institucional.
+ */
+export function isReceitaElegivelRepasse(receita: Partial<Receita>): boolean {
+  if (receita.cancelado) return false;
+  if (receita.categoria === 'Entrada Interunidade') return false;
+  if (receita.categoria === 'Saldo Transportado') return false;
+  
+  // Verificação por subcategoria / destinação específica de isenção
+  if (receita.subcategoria) {
+    const subLower = receita.subcategoria.toLowerCase();
+    if (
+      subLower.includes('constru') || 
+      subLower.includes('reform') || 
+      subLower.includes('miss') || 
+      subLower.includes('social') || 
+      subLower.includes('mocidade') || 
+      subLower.includes('jovens') || 
+      subLower.includes('umadbras') || 
+      subLower.includes('senhora') || 
+      subLower.includes('cibe') || 
+      subLower.includes('infantil') || 
+      subLower.includes('kids') || 
+      subLower.includes('varões') || 
+      subLower.includes('varoes') || 
+      subLower.includes('uvadbras') || 
+      subLower.includes('ebd') || 
+      subLower.includes('escola b')
+    ) {
+      return false;
+    }
+  }
+
+  // Verificação por categoria canônica
+  if (receita.categoria && CATEGORIAS_ELEGIVEIS_REPASSE[receita.categoria] !== undefined) {
+    return CATEGORIAS_ELEGIVEIS_REPASSE[receita.categoria];
+  }
+  
+  // Fallback seguro: se a categoria não estiver explicitamente mapeada como isenta,
+  // mas for dízimo ou oferta ordinária, é elegível
+  const descLower = (receita.descricao || '').toLowerCase();
+  if (descLower.includes('obra') || descLower.includes('construcao') || descLower.includes('reforma') || descLower.includes('missao') || descLower.includes('social')) {
+    return false;
+  }
+  
+  return true;
+}
+
+/**
+ * Identifica se uma despesa é uma transferência de Repasse Institucional à Sede.
+ * Exclui expressamente Transferências Emergenciais.
+ */
+export function isDespesaRepasseSede(despesa: Despesa): boolean {
+  const status = String(despesa.status || '').trim().toLocaleLowerCase('pt-BR');
+  if (despesa.cancelado || status === 'cancelada' || status === 'estornada') return false;
+
+  const cat = (despesa.categoria || '').trim().toLowerCase();
+  const subcat = (despesa.subcategoria || '').trim().toLowerCase();
+  const desc = (despesa.descricao || '').trim().toLowerCase();
+  
+  // NUNCA considerar transferência emergencial como repasse institucional regimental
+  if (cat.includes('emergencial') || subcat.includes('emergencial') || desc.includes('emergencial')) {
+    return false;
+  }
+  
+  return (
+    cat === 'repasse institucional à sede' ||
+    cat === 'repasse institucional a sede' ||
+    cat === 'repasse institucional' ||
+    cat === 'repasse sede' ||
+    cat === 'repasse à sede' ||
+    cat === 'repasse a sede' ||
+    cat === 'repasse' ||
+    cat === 'dízimo da congregação' ||
+    cat === 'dizimo da congregacao' ||
+    cat.includes('repasse institucional') ||
+    subcat.includes('repasse institucional') ||
+    subcat.includes('repasse 30%') ||
+    desc.includes('repasse à sede') ||
+    desc.includes('repasse a sede') ||
+    desc.includes('repasse institucional') ||
+    desc.includes('repasse regimental') ||
+    desc.includes('repasse 30%') ||
+    desc.includes('dizimo filial')
+  );
+}
+
+/**
+ * Identifica se uma despesa representa um Adiantamento Regimental para competências futuras.
+ * Despesas de adiantamento geram créditos na conta corrente da congregação e NUNCA
+ * devem ser contabilizadas como quitação do repasse ordinário da competência corrente.
+ */
+export function isDespesaAdiantamentoRepasse(despesa: Despesa): boolean {
+  if (!despesa || despesa.cancelado) return false;
+  if (despesa.isAdiantamentoRepasse === true) return true;
+
+  const subcat = (despesa.subcategoria || '').trim().toLowerCase();
+  const desc = (despesa.descricao || '').trim().toLowerCase();
+
+  return (
+    subcat === 'adiantamento de quota regimental' ||
+    subcat.includes('adiantamento de quota') ||
+    (subcat.includes('adiantamento') && subcat.includes('repasse')) ||
+    (desc.includes('adiantamento de repasse') && !desc.includes('estorno'))
+  );
+}
+
+/**
+ * Busca a regra de repasse regimental para uma congregação em uma dada competência.
+ * - Sede: Sempre 0% (Isenta por Estatuto)
+ * - Congregação: Alíquota formal por Portaria Presidencial (SSOT public.excecoes_repasse) ou Padrão Regimental 30%
+ */
+export function getRegraRepasseVigente(
+  filial: Filial,
+  competencia: string, // "YYYY-MM"
+  regrasCadastradas?: RegraRepasseFilial[],
+  excecoesCadastradas?: ExcecaoRepasse[]
+): RegraRepasseFilial {
+  // 1. Sede nunca paga repasse a si mesma (Regra Estrutural Estatutária)
+  if (filial.isSede || filial.id === 'SEDE') {
+    return {
+      filialId: filial.id,
+      aliquota: 0,
+      isento: true,
+      motivoExcepcional: 'Igreja Sede do Campo (Unidade Arrecadadora Central)',
+      autorizadoPor: 'Estatuto IEAD Brás PB',
+      vigenciaInicio: '2000-01-01'
+    };
+  }
+
+  // 2. SSOT Canônico de Exceções de Repasse (public.excecoes_repasse / memória pura)
+  if (excecoesCadastradas && excecoesCadastradas.length > 0) {
+    const excecaoValida = excecoesCadastradas.find(e => {
+      if (e.igrejaId !== filial.id) return false;
+      if (e.status !== 'AUTORIZADA') return false;
+      const inicioOk = !e.competenciaInicio || e.competenciaInicio <= competencia;
+      const fimOk = !e.competenciaFim || e.competenciaFim >= competencia;
+      return inicioOk && fimOk;
+    });
+
+    if (excecaoValida) {
+      return {
+        filialId: filial.id,
+        aliquota: excecaoValida.aliquotaExcepcional,
+        isento: excecaoValida.aliquotaExcepcional === 0,
+        motivoExcepcional: excecaoValida.motivoExcepcional,
+        atoAutorizativo: excecaoValida.atoAutorizativo,
+        autorizadoPor: excecaoValida.autorizadoPorNome || 'Pr. Presidente',
+        vigenciaInicio: `${excecaoValida.competenciaInicio}-01`,
+        vigenciaFim: `${excecaoValida.competenciaFim}-28`
+      };
+    }
+  }
+
+  // 3. Regras Cadastradas Legadas em memória (se fornecidas pelo chamador)
+  if (regrasCadastradas && regrasCadastradas.length > 0) {
+    const dataRef = `${competencia}-15`; // Ponto médio do mês
+    const regraEncontrada = regrasCadastradas.find(r => {
+      if (r.filialId !== filial.id) return false;
+      const inicioOk = !r.vigenciaInicio || r.vigenciaInicio <= dataRef;
+      const fimOk = !r.vigenciaFim || r.vigenciaFim >= dataRef;
+      return inicioOk && fimOk;
+    });
+
+    if (regraEncontrada) {
+      return regraEncontrada;
+    }
+  }
+
+  // 4. Regra padrão estatutária de congregação: 30% (Sem fallback para localStorage)
+  return {
+    filialId: filial.id,
+    aliquota: 30,
+    isento: false,
+    autorizadoPor: 'Estatuto Regimental AD Brás PB',
+    vigenciaInicio: '2026-01-01'
+  };
+}
+
+/**
+ * Função Pura do Motor de Repasse:
+ * Executa o cálculo determinístico e preventivo do repasse institucional,
+ * amortizações parciais, saldos credores e disponibilidade econômica real.
+ */
+export function calcularRepasseInstitucional(params: {
+  filial: Filial;
+  competencia: string; // "YYYY-MM"
+  receitas?: Receita[];
+  despesas?: Despesa[];
+  contasPagar?: ContaPagar[];
+  saldoFinanceiroAtual?: number; // Se não fornecido, calcula a partir das receitas e despesas
+  creditoAnterior?: number; // Crédito vindo de competência anterior
+  movimentacoesCredito?: Array<{ tipo: string; competenciaAfetada: string; valor: number }>;
+  regrasCadastradas?: RegraRepasseFilial[];
+  excecoesCadastradas?: ExcecaoRepasse[];
+}): RepasseCalculoResult {
+  const { 
+    filial, 
+    competencia, 
+    receitas = [], 
+    despesas = [], 
+    contasPagar = [], 
+    creditoAnterior = 0, 
+    regrasCadastradas,
+    excecoesCadastradas
+  } = params;
+
+  const safeReceitas = Array.isArray(receitas) ? receitas : [];
+  const safeDespesas = Array.isArray(despesas) ? despesas : [];
+  const safeContasPagar = Array.isArray(contasPagar) ? contasPagar : [];
+
+  // 1. Filtrar transações da filial na competência (não canceladas)
+  const receitasMes = safeReceitas.filter(
+    r => r && r.filialId === filial.id && (r.data || '').startsWith(competencia) && !r.cancelado
+  );
+
+  const despesasMes = safeDespesas.filter(
+    d => d && d.filialId === filial.id && (d.data || '').startsWith(competencia) &&
+      !d.cancelado && !['cancelada', 'estornada'].includes(String(d.status || '').trim().toLocaleLowerCase('pt-BR'))
+  );
+
+  const contasPagarPendentesMes = safeContasPagar.filter(
+    c => c && c.filialId === filial.id && c.situacao === 'Pendente'
+  );
+
+  // 2. Classificação de Base Elegível vs Isenta
+  let totalReceitasBrutas = 0;
+  let baseElegivelRepasse = 0;
+  let totalReceitasIsentas = 0;
+
+  for (const rec of receitasMes) {
+    const val = Number(rec.valor) || 0;
+    totalReceitasBrutas += val;
+    if (isReceitaElegivelRepasse(rec)) {
+      baseElegivelRepasse += val;
+    } else {
+      totalReceitasIsentas += val;
+    }
+  }
+
+  // 3. Regra vigente
+  const regra = getRegraRepasseVigente(filial, competencia, regrasCadastradas, excecoesCadastradas);
+  const aliquotaAplicada = regra.isento ? 0 : regra.aliquota;
+
+  // 4. Montantes do Repasse
+  // Base * (Alíquota / 100)
+  const repasseConstituido = Math.round((baseElegivelRepasse * (aliquotaAplicada / 100)) * 100) / 100;
+
+  // Compensação do crédito da competência anterior
+  const creditoAnteriorCompensado = Math.min(repasseConstituido, Math.max(0, creditoAnterior));
+  const repasseDevidoLiquido = Math.max(0, Math.round((repasseConstituido - creditoAnteriorCompensado) * 100) / 100);
+
+  // 5. Baixas / Transferências do mês e consumos formais do ledger.
+  // Consumo de crédito quita obrigação, mas não gera nova saída bancária.
+  let repasseJaPago = 0;
+  for (const desp of safeDespesas) {
+    if (
+      desp && 
+      desp.filialId === filial.id && 
+      !desp.cancelado &&
+      // Fail-closed: ausência de status não comprova liquidação.
+      // Somente estados explícitos de liquidação podem quitar repasse.
+      ['efetivado', 'paga', 'pago', 'liquidado', 'liquidada', 'quitado', 'quitada'].includes(String(desp.status || '').trim().toLocaleLowerCase('pt-BR')) &&
+      isDespesaRepasseSede(desp) &&
+      !isDespesaAdiantamentoRepasse(desp)
+    ) {
+      if (obterCompetenciaDespesa(desp) === competencia) {
+        repasseJaPago += Number(desp.valor) || 0;
+      }
+    }
+  }
+  repasseJaPago = Math.round(repasseJaPago * 100) / 100;
+  const creditoCompensadoNoMes = somarConsumosCreditoCompetencia(params.movimentacoesCredito || [], competencia);
+  const repasseLiquidadoTotal = Math.round((repasseJaPago + creditoCompensadoNoMes) * 100) / 100;
+
+  // 6. Saldos e Status
+  let repasseAPagar = 0;
+  let saldoCredorGerado = 0;
+
+  if (regra.isento || aliquotaAplicada === 0) {
+    repasseAPagar = 0;
+    saldoCredorGerado = repasseLiquidadoTotal; // Transferências e créditos compensados permanecem rastreáveis
+  } else if (repasseLiquidadoTotal >= repasseDevidoLiquido) {
+    repasseAPagar = 0;
+    saldoCredorGerado = Math.round((repasseLiquidadoTotal - repasseDevidoLiquido) * 100) / 100;
+  } else {
+    repasseAPagar = Math.round((repasseDevidoLiquido - repasseLiquidadoTotal) * 100) / 100;
+    saldoCredorGerado = 0;
+  }
+
+  // Definição do Status
+  let status: StatusRepasse = 'PENDENTE';
+  if (regra.isento || aliquotaAplicada === 0) {
+    status = 'ISENTO';
+  } else if (saldoCredorGerado > 0) {
+    status = 'CREDITO_ANTECIPADO';
+  } else if (repasseAPagar === 0 && repasseConstituido > 0) {
+    status = 'QUITADO';
+  } else if (repasseLiquidadoTotal > 0 && repasseAPagar > 0) {
+    status = 'PARCIALMENTE_PAGO';
+  } else if (repasseConstituido === 0) {
+    status = 'QUITADO'; // Sem receitas elegíveis, zero devido
+  } else {
+    status = 'PENDENTE';
+  }
+
+  // 7. Saldo Financeiro e Disponibilidade Real
+  let totalDespesasMes = 0;
+  for (const desp of despesasMes) {
+    totalDespesasMes += Number(desp.valor) || 0;
+  }
+
+  const saldoFinanceiroCaixaEBancos = params.saldoFinanceiroAtual !== undefined
+    ? params.saldoFinanceiroAtual
+    : Math.round((totalReceitasBrutas - totalDespesasMes) * 100) / 100;
+
+  const totalContasPagar = contasPagarPendentesMes.reduce((sum, c) => sum + (Number(c.valor) || 0), 0);
+
+  // Fórmula Canônica: SaldoFinanceiro - ContasPagar - RepasseAPagar
+  const disponivelReal = Math.round((saldoFinanceiroCaixaEBancos - totalContasPagar - repasseAPagar) * 100) / 100;
+  const alertaCaixaComprometido = disponivelReal < 0;
+  const deficitDisponibilidade = alertaCaixaComprometido ? Math.abs(disponivelReal) : 0;
+
+  return {
+    competencia,
+    filialId: filial.id,
+    totalReceitasBrutas,
+    baseElegivelRepasse,
+    totalReceitasIsentas,
+    aliquotaAplicada,
+    isento: regra.isento || aliquotaAplicada === 0,
+    motivoIsencao: regra.motivoExcepcional,
+    atoAutorizativo: regra.atoAutorizativo,
+    repasseConstituido,
+    creditoAnteriorCompensado,
+    repasseDevidoLiquido,
+    repasseJaPago,
+    creditoCompensadoNoMes,
+    repasseLiquidadoTotal,
+    repasseAPagar,
+    saldoCredorGerado,
+    status,
+    saldoFinanceiroCaixaEBancos,
+    contasPagarPendentes: totalContasPagar,
+    disponivelReal,
+    alertaCaixaComprometido,
+    deficitDisponibilidade
+  };
+}

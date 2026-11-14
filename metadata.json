@@ -1,0 +1,6 @@
+{
+  "name": "ERP Financeiro AD Brás Paraíba",
+  "description": "Sistema integrado de gestão financeira, dízimos, caixa físico e consolidação de filiais para a AD Brás Paraíba.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

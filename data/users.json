@@ -1,0 +1,164 @@
+[
+  {
+    "id": "user_01",
+    "email": "admin@adbras.org.br",
+    "name": "Pastor Renato Santos",
+    "role": "ADMIN",
+    "filialId": "SEDE",
+    "password": "$2b$10$UWh0pFukuRj7w.hNIKmqsetcjP3VZqCmCR0dgQGdbnUVyaMyNKgt.",
+    "ativo": true
+  },
+  {
+    "id": "user_02",
+    "email": "tesoureiro.sede@adbras.org.br",
+    "name": "Ir. Roberto Alves",
+    "role": "TESOUREIRO",
+    "filialId": "SEDE",
+    "password": "$2b$10$iBxeEKvd5JGRxyAcvBXsO.fiDyC3GmeV72o7kCDLDhCwEF6aKfPqa",
+    "ativo": true
+  },
+  {
+    "id": "user_03",
+    "email": "tesoureiro.cabedelo@adbras.org.br",
+    "name": "Ir. Marcos Silva",
+    "role": "TESOUREIRO",
+    "filialId": "FILIAL_01",
+    "password": "$2b$10$YZ5XKHdv9SmWrppI.tXu4uNWjsUADGsKYqdnGkbIxuf8LzO0PgQ2.",
+    "ativo": true
+  },
+  {
+    "id": "user_04",
+    "email": "pastor.cabedelo@adbras.org.br",
+    "name": "Pastor Antônio Souza",
+    "role": "PASTOR",
+    "filialId": "FILIAL_01",
+    "password": "$2b$10$QwqaNJ0rvW7mkoCBEK4xPevTSdvh8lIajiSgPvjoI6pqjr1gh.O32",
+    "ativo": true
+  },
+  {
+    "id": "user_05",
+    "email": "dirigente.bayeux@adbras.org.br",
+    "name": "Pb. Thiago Lima",
+    "role": "DIRIGENTE_LOCAL",
+    "filialId": "FILIAL_02",
+    "password": "$2b$10$CRp/OppL0MjgHlgX8UCstO9iL3qkJz.CVpRCmubUVSjuzG6RmiMZC",
+    "ativo": true
+  },
+  {
+    "id": "usr_admin",
+    "email": "antonio.admin@igreja.org",
+    "name": "Pr. Antônio Silva (Admin)",
+    "role": "ADMIN",
+    "filialId": "SEDE",
+    "password": "$2b$10$xZ77tiP04/lezlF4bABzIOh6LK8NPzVpBOnRgmH9FId0m/wPnq9IC",
+    "ativo": true
+  },
+  {
+    "id": "usr_pastor",
+    "email": "marcos.presidente@igreja.org",
+    "name": "Pr. Marcos Oliveira (Presidente)",
+    "role": "PASTOR",
+    "filialId": "SEDE",
+    "password": "$2b$10$qwf4GSUzlPl9ISDGdqeWi.F.rMoq63Ybj73BhgyoC2RFxukb2yJVi",
+    "ativo": true
+  },
+  {
+    "id": "usr_tes_sede",
+    "email": "renato.tes@igreja.org",
+    "name": "Renato Santos (Sede)",
+    "role": "TESOUREIRO",
+    "filialId": "SEDE",
+    "password": "$2b$10$MxgwexnvDz4CeqcQlMhm3uoUWO3ltonnYTXqhJ7LxHhv9E5LL02HC",
+    "ativo": true
+  },
+  {
+    "id": "usr_tes_f01",
+    "email": "ana.f01@igreja.org",
+    "name": "Ana Costa (Filial 01)",
+    "role": "TESOUREIRO",
+    "filialId": "FILIAL_01",
+    "password": "$2b$10$8wjBJdahn854ILDN3bgiQe4caBjH1cMznZZ/fLf5/akL/2XYo61r6",
+    "ativo": true
+  },
+  {
+    "id": "usr_tes_f02",
+    "email": "carlos.f02@igreja.org",
+    "name": "Carlos Souza (Filial 02)",
+    "role": "TESOUREIRO",
+    "filialId": "FILIAL_02",
+    "password": "$2b$10$/nXd.gVsw8vGz7tdzFPc5Ou/dgWA6af6kdAeLpAgooPJKXwd.dRuG",
+    "ativo": true
+  },
+  {
+    "id": "usr_tes_f03",
+    "email": "daniel.f03@igreja.org",
+    "name": "Daniel Lima (Filial 03)",
+    "role": "TESOUREIRO",
+    "filialId": "FILIAL_03",
+    "password": "$2b$10$NYEdJ5cddyvNRvrvJjknZ.N188UVuubrFWD7RCnFdKS6jole3M9xy",
+    "ativo": true
+  },
+  {
+    "id": "usr_dirigente",
+    "email": "roberto.dirigente@igreja.org",
+    "name": "Dr. Roberto Mendes (Dirigente Local)",
+    "role": "DIRIGENTE_LOCAL",
+    "filialId": "FILIAL_01",
+    "password": "$2b$10$MiXWCmPQHsl8D9MOwj8gwu.X.30eCBo.aNCp1dGQ.PP0JZliCjR2.",
+    "ativo": true
+  },
+  {
+    "id": "u_nelson",
+    "email": "nelson.aline@gmail.com",
+    "name": "Nelson - Admin Geral",
+    "role": "ADMIN",
+    "filialId": "SEDE",
+    "password": "$2b$10$dCi9rGiSDNVWvDtW3JwHC.ue.E2pVze8NyNute62JVRLppvCL8TJ.",
+    "ativo": true
+  },
+  {
+    "id": "u_sede_tes",
+    "email": "adbrasparaibatesourariasede@gmail.com",
+    "name": "Tesouraria Sede AD Brás PB",
+    "role": "TESOUREIRO",
+    "filialId": "SEDE",
+    "password": "$2b$10$J6W.nZwsdCl.cuixyFWLLesQNcy/weeGf5pN/liIvAzWulaDQ.7lK",
+    "ativo": true
+  },
+  {
+    "id": "u_sede_tes2",
+    "email": "tesouraria2.sede@adbras.org.br",
+    "name": "2º Tesoureiro Sede AD Brás PB",
+    "role": "SEGUNDO_TESOUREIRO",
+    "filialId": "SEDE",
+    "password": "$2b$10$6MxFZJ2EzhsOFaJRSC3InOvtRdNqXV2u4FNC6NHJwEdWsZxyOyku.",
+    "ativo": true
+  },
+  {
+    "id": "u_aline_f10",
+    "email": "alineroberta1975@gmail.com",
+    "name": "Aline Roberta - Tesoureira Nova República",
+    "role": "TESOUREIRO",
+    "filialId": "FILIAL_10",
+    "password": "$2b$10$xOUvnsBMOb7TcLIAKAP/xO24v6Y4rtf4NwwAPMZ.i17.CvkmWqOsG",
+    "ativo": true
+  },
+  {
+    "id": "u_f10_tes2",
+    "email": "tesoureiro2.f10@adbras.org.br",
+    "name": "2º Tesoureiro Nova República",
+    "role": "SEGUNDO_TESOUREIRO",
+    "filialId": "FILIAL_10",
+    "password": "$2b$10$0ZiDZX/NpDNexjpD0S3f2ucnTqX8Fn7S7CXSsGxj8rBvbCr9qDQz6",
+    "ativo": true
+  },
+  {
+    "id": "u_olhos_f10",
+    "email": "olhosdelincese@gmail.com",
+    "name": "Dirigente Local - Nova República",
+    "role": "DIRIGENTE_LOCAL",
+    "filialId": "FILIAL_10",
+    "password": "$2b$10$68f.ruad4yUJO9WJVy4/LO8ZZZ/T0Z6loE30PZjnxipEmV2fXWn6u",
+    "ativo": true
+  }
+]

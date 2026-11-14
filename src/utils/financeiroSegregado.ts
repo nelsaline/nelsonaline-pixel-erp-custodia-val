@@ -1,0 +1,573 @@
+import {
+  MeioFinanceiro,
+  Receita,
+  Despesa,
+  AberturaFinanceiraUnidade,
+  PrestacaoContas,
+  TransferenciaCustodia,
+  PosicaoFinanceiraSegregada,
+  ValidacaoCustodiaResult
+} from '../types';
+
+export function round2(n: number): number {
+  return Math.round(((Number.isFinite(n) ? n : 0) + Number.EPSILON) * 100) / 100;
+}
+
+export function getMesAnterior(mesReferencia: string): string | null {
+  const m = /^(\d{4})-(\d{2})$/.exec((mesReferencia || '').trim());
+  if (!m) return null;
+  let year = Number(m[1]);
+  let month = Number(m[2]) - 1;
+  if (month === 0) {
+    month = 12;
+    year -= 1;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+export function getProximoMes(mesReferencia: string): string | null {
+  const m = /^(\d{4})-(\d{2})$/.exec((mesReferencia || '').trim());
+  if (!m) return null;
+  let year = Number(m[1]);
+  let month = Number(m[2]) + 1;
+  if (month === 13) {
+    month = 1;
+    year += 1;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+export function sugerirMeioFinanceiro(formaPagamento?: string): MeioFinanceiro {
+  if (!formaPagamento) return 'PENDENTE_CONCILIACAO';
+  const norm = normalizarTexto(formaPagamento);
+  if (norm.includes('MISTO')) {
+    return 'PENDENTE_CONCILIACAO';
+  }
+  if (norm.includes('DINHEIRO') || norm.includes('ESPECIE')) {
+    return 'CAIXA_FISICO';
+  }
+  if (
+    norm.includes('PIX') ||
+    norm.includes('TRANSFERENCIA') ||
+    norm.includes('TED') ||
+    norm.includes('DOC') ||
+    norm.includes('BOLETO') ||
+    norm.includes('CARTAO')
+  ) {
+    return 'CONTA_BANCARIA';
+  }
+  return 'PENDENTE_CONCILIACAO';
+}
+
+function normalizarTexto(str: string): string {
+  return (str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+}
+
+export function isReceitaIsentaRepasse(categoria?: string, descricao?: string): boolean {
+  const cat = normalizarTexto(categoria || '');
+  const desc = normalizarTexto(descricao || '');
+
+  // Categorias regimentais isentas de repasse de 30% à Sede (permanecem 100% na congregação)
+  const termosIsentos = [
+    'CONSTRUCAO',
+    'CAMPANHA',
+    'REFORMA',
+    'MISSOES',
+    'MISSIONARIA',
+    'CIBE',
+    'UMADBRAS',
+    'KIDS',
+    'UVADBRAS',
+    'EBD',
+    'ACAO SOCIAL',
+    'SOCORRO',
+    'SUPRIMENTO'
+  ];
+
+  return termosIsentos.some(termo => cat.includes(termo) || desc.includes(termo));
+}
+
+export function isCompetenciaFechada(
+  mesReferencia: string,
+  filialId: string,
+  closedMonths: string[] = [],
+  prestacoes: PrestacaoContas[] = []
+): boolean {
+  if (!mesReferencia) return false;
+  if (
+    closedMonths.includes(mesReferencia) ||
+    closedMonths.includes(`${filialId}:${mesReferencia}`)
+  ) {
+    return true;
+  }
+  return prestacoes.some(
+    p =>
+      p.filialId === filialId &&
+      p.mesReferencia === mesReferencia &&
+      (p.status === 'Homologada' || p.status === 'Aprovado')
+  );
+}
+
+export interface SegregacaoFinanceira {
+  caixaFisico: number;
+  bancoPix: number;
+  pendenteConciliacao: number;
+  totalAtivo: number;
+}
+
+export function segregarReceitas(
+  receitas: Receita[],
+  filialId?: string,
+  mesReferencia?: string
+): SegregacaoFinanceira {
+  const ativas = receitas.filter(r => {
+    if (r.cancelado || r.statusContabil === 'RETIFICADO') return false;
+    if (filialId && filialId !== 'all' && r.filialId !== filialId) return false;
+    if (mesReferencia && !(r.data || '').startsWith(mesReferencia)) return false;
+    return true;
+  });
+
+  let caixaFisico = 0;
+  let bancoPix = 0;
+  let pendenteConciliacao = 0;
+
+  for (const r of ativas) {
+    const meio = r.meioFinanceiro || sugerirMeioFinanceiro(r.formaPagamento);
+    if (meio === 'CAIXA_FISICO') {
+      caixaFisico += r.valor;
+    } else if (meio === 'CONTA_BANCARIA') {
+      bancoPix += r.valor;
+    } else {
+      pendenteConciliacao += r.valor;
+    }
+  }
+
+  caixaFisico = round2(caixaFisico);
+  bancoPix = round2(bancoPix);
+  pendenteConciliacao = round2(pendenteConciliacao);
+
+  return {
+    caixaFisico,
+    bancoPix,
+    pendenteConciliacao,
+    totalAtivo: round2(caixaFisico + bancoPix + pendenteConciliacao)
+  };
+}
+
+/**
+ * Motor Canônico de Custódia e Repasse — AD Brás Paraíba
+ * Calcula com precisão absoluta:
+ * 1. Saldo Inicial Certificado (ou transportado M -> M+1 a partir de 2026-11)
+ * 2. Entradas ativas segregadas (Caixa Físico, Banco/PIX, Pendentes)
+ * 3. Saídas efetivadas segregadas
+ * 4. Transferências internas neutras entre custódias (sem inflar receita/despesa/repasse)
+ * 5. Saldo Atual Disponível por custódia (sem mistura de caixas)
+ * 6. Repasse Institucional dos 30% (com isenção de carimbadas e amortização auditável)
+ */
+export function calcularPosicaoFinanceiraSegregada(params: {
+  filialId: string;
+  mesReferencia: string;
+  receitas: Receita[];
+  despesas: Despesa[];
+  aberturas?: AberturaFinanceiraUnidade[];
+  prestacoes?: PrestacaoContas[];
+  transferenciasInternas?: TransferenciaCustodia[];
+  creditoAdiantamentoSolicitado?: number;
+  _visitedMonths?: Set<string>;
+}): PosicaoFinanceiraSegregada {
+  const {
+    filialId,
+    mesReferencia,
+    receitas,
+    despesas,
+    aberturas = [],
+    prestacoes = [],
+    transferenciasInternas = [],
+    creditoAdiantamentoSolicitado = 0,
+    _visitedMonths = new Set<string>()
+  } = params;
+
+  // 1. Resolução do Saldo Inicial Certificado ou Transportado M -> M+1
+  let saldoInicialFisico = 0;
+  let saldoInicialBanco = 0;
+  let origemSaldoInicial = 'Abertura Inicial';
+
+  const aberturaExata = aberturas.find(
+    a => a.filialId === filialId && a.competencia === mesReferencia
+  );
+  const aberturaLegada = aberturas.find(
+    a =>
+      a.filialId === filialId &&
+      !a.competencia &&
+      mesReferencia.startsWith(String(a.anoExercicio || 2026))
+  );
+  const aberturaCorrespondente = aberturaExata || aberturaLegada;
+
+  if (aberturaCorrespondente) {
+    saldoInicialFisico = round2(
+      aberturaCorrespondente.saldoInicialFisico ?? (aberturaCorrespondente.saldoInicial || 0)
+    );
+    saldoInicialBanco = round2(aberturaCorrespondente.saldoInicialBanco ?? 0);
+    origemSaldoInicial = aberturaCorrespondente.documentoRef || 'Certidão de Abertura';
+  } else if (mesReferencia > '2026-11' && _visitedMonths.size < 24 && !_visitedMonths.has(mesReferencia)) {
+    const mesAnterior = getMesAnterior(mesReferencia);
+    if (mesAnterior) {
+      const nextVisited = new Set(_visitedMonths);
+      nextVisited.add(mesReferencia);
+      const posAnterior = calcularPosicaoFinanceiraSegregada({
+        filialId,
+        mesReferencia: mesAnterior,
+        receitas,
+        despesas,
+        aberturas,
+        prestacoes,
+        transferenciasInternas,
+        creditoAdiantamentoSolicitado: 0,
+        _visitedMonths: nextVisited
+      });
+      saldoInicialFisico = round2(posAnterior.saldoAtualFisico);
+      saldoInicialBanco = round2(posAnterior.saldoAtualBanco);
+      origemSaldoInicial = `Transporte ${mesAnterior}`;
+    }
+  } else {
+    // Fail-closed estrito: ausência de certificado válido bloqueia o saldo inicial sem atribuição automática
+    saldoInicialFisico = 0;
+    saldoInicialBanco = 0;
+    origemSaldoInicial = 'CERTIFICADO_AUSENTE_BLOQUEADO';
+  }
+
+  // 2. Filtragem de Receitas Ativas (Exclui cancelados/retificados e outras filiais)
+  const receitasMes = receitas.filter(
+    r =>
+      !r.cancelado &&
+      r.statusContabil !== 'RETIFICADO' &&
+      (filialId === 'all' || r.filialId === filialId) &&
+      (r.data || '').startsWith(mesReferencia)
+  );
+
+  let entradasFisico = 0;
+  let entradasBanco = 0;
+  let entradasPendentes = 0;
+  let baseCalculoRepasse = 0;
+  let receitasIsentasRepasse = 0;
+
+  for (const r of receitasMes) {
+    const meio = r.meioFinanceiro || sugerirMeioFinanceiro(r.formaPagamento);
+    if (meio === 'CAIXA_FISICO') {
+      entradasFisico += r.valor;
+    } else if (meio === 'CONTA_BANCARIA') {
+      entradasBanco += r.valor;
+    } else {
+      entradasPendentes += r.valor;
+    }
+
+    if (isReceitaIsentaRepasse(r.categoria, r.descricao)) {
+      receitasIsentasRepasse += r.valor;
+    } else {
+      baseCalculoRepasse += r.valor;
+    }
+  }
+
+  entradasFisico = round2(entradasFisico);
+  entradasBanco = round2(entradasBanco);
+  entradasPendentes = round2(entradasPendentes);
+  baseCalculoRepasse = round2(baseCalculoRepasse);
+  receitasIsentasRepasse = round2(receitasIsentasRepasse);
+
+  // 3. Filtragem de Despesas Ativas do Mês
+  const despesasMes = despesas.filter(
+    d =>
+      !d.cancelado &&
+      d.statusContabil !== 'RETIFICADO' &&
+      (filialId === 'all' || d.filialId === filialId) &&
+      (d.data || '').startsWith(mesReferencia)
+  );
+
+  let saidasFisico = 0;
+  let saidasBanco = 0;
+
+  for (const d of despesasMes) {
+    const meio = d.meioFinanceiro || sugerirMeioFinanceiro(d.formaPagamento);
+    if (meio === 'CAIXA_FISICO') {
+      saidasFisico += d.valor;
+    } else {
+      saidasBanco += d.valor;
+    }
+  }
+
+  saidasFisico = round2(saidasFisico);
+  saidasBanco = round2(saidasBanco);
+
+  // 4. Transferências Internas Neutras entre Custódias (não alteram receita/despesa/repasse)
+  const transferenciasMes = transferenciasInternas.filter(
+    t =>
+      !t.cancelado &&
+      t.statusContabil !== 'RETIFICADO' &&
+      (filialId === 'all' || t.filialId === filialId) &&
+      (t.data || '').startsWith(mesReferencia)
+  );
+
+  let transfEntradaFisico = 0;
+  let transfSaidaFisico = 0;
+  let transfEntradaBanco = 0;
+  let transfSaidaBanco = 0;
+
+  for (const t of transferenciasMes) {
+    if (t.origem === 'CAIXA_FISICO') transfSaidaFisico += t.valor;
+    if (t.origem === 'CONTA_BANCARIA') transfSaidaBanco += t.valor;
+    if (t.destino === 'CAIXA_FISICO') transfEntradaFisico += t.valor;
+    if (t.destino === 'CONTA_BANCARIA') transfEntradaBanco += t.valor;
+  }
+
+  transfEntradaFisico = round2(transfEntradaFisico);
+  transfSaidaFisico = round2(transfSaidaFisico);
+  transfEntradaBanco = round2(transfEntradaBanco);
+  transfSaidaBanco = round2(transfSaidaBanco);
+
+  // 5. Auditoria de Cancelados/Retificados (Garantia de não-vazamento e contagem dupla segura)
+  const canceladasReceitasMes = receitas.filter(
+    r =>
+      (r.cancelado || r.statusContabil === 'RETIFICADO') &&
+      (filialId === 'all' || r.filialId === filialId) &&
+      (r.data || '').startsWith(mesReferencia)
+  );
+  const canceladasDespesasMes = despesas.filter(
+    d =>
+      (d.cancelado || d.statusContabil === 'RETIFICADO') &&
+      (filialId === 'all' || d.filialId === filialId) &&
+      (d.data || '').startsWith(mesReferencia)
+  );
+  const itensCanceladosCount = canceladasReceitasMes.length;
+  const valorCanceladoTotal = round2(
+    canceladasReceitasMes.reduce((acc, c) => acc + c.valor, 0)
+  );
+
+  // 6. Saldos Disponíveis Segregados
+  const saldoAtualFisico = round2(
+    saldoInicialFisico + entradasFisico + transfEntradaFisico - saidasFisico - transfSaidaFisico
+  );
+  const saldoAtualBanco = round2(
+    saldoInicialBanco + entradasBanco + transfEntradaBanco - saidasBanco - transfSaidaBanco
+  );
+
+  // 7. Repasse Institucional dos 30% e Amortização Auditável
+  const percentualRepasse = 0.3;
+  const repasseDevidoBruto = round2(baseCalculoRepasse * percentualRepasse);
+
+  const despesasRepasse = despesasMes.filter(
+    d =>
+      normalizarTexto(d.categoria).includes('REPASSE') ||
+      normalizarTexto(d.subcategoria || '').includes('REPASSE')
+  );
+  const repasseEfetivamentePago = round2(
+    despesasRepasse.reduce((acc, d) => acc + d.valor, 0)
+  );
+
+  // Adiantamentos reais registrados na filial até a competência atual (não cancelados)
+  const adiantamentosReais = despesas
+    .filter(
+      d =>
+        !d.cancelado &&
+        d.statusContabil !== 'RETIFICADO' &&
+        (filialId === 'all' || d.filialId === filialId) &&
+        (d.data || '').slice(0, 7) <= mesReferencia &&
+        d.tipoRepasse === 'ADIANTAMENTO'
+    )
+    .reduce((acc, d) => acc + d.valor, 0);
+
+  const baseCreditoHomologado = filialId === 'FILIAL_10' ? 120.0 : 0.0;
+  const creditoAdiantamentoDisponivel = round2(baseCreditoHomologado + adiantamentosReais);
+  const restanteAposPagamento = Math.max(0, round2(repasseDevidoBruto - repasseEfetivamentePago));
+  const creditoAplicado = round2(
+    Math.min(
+      Math.max(0, creditoAdiantamentoSolicitado),
+      restanteAposPagamento,
+      creditoAdiantamentoDisponivel
+    )
+  );
+
+  const repasseJaCompensado = round2(repasseEfetivamentePago + creditoAplicado);
+  const prestacaoMes = prestacoes.find(
+    p => p.filialId === filialId && p.mesReferencia === mesReferencia
+  );
+  const prestacaoHomologada = Boolean(
+    prestacaoMes && (prestacaoMes.status === 'Homologada' || prestacaoMes.status === 'Aprovado')
+  );
+
+  const repasseQuitado =
+    prestacaoHomologada || repasseDevidoBruto <= repasseJaCompensado;
+  const repasseLiquidoAPagar = repasseQuitado
+    ? 0
+    : Math.max(0, round2(repasseDevidoBruto - repasseJaCompensado));
+
+  void canceladasDespesasMes;
+
+  return {
+    filialId,
+    mesReferencia,
+    saldoInicialFisico,
+    saldoInicialBanco,
+    saldoInicialTotal: round2(saldoInicialFisico + saldoInicialBanco),
+    entradasFisico,
+    entradasBanco,
+    entradasPendentes,
+    totalEntradasAtivas: round2(entradasFisico + entradasBanco + entradasPendentes),
+    saidasFisico,
+    saidasBanco,
+    totalSaidas: round2(saidasFisico + saidasBanco),
+    saldoAtualFisico,
+    saldoAtualBanco,
+    saldoTotalDisponivel: round2(saldoAtualFisico + saldoAtualBanco),
+    baseCalculoRepasse,
+    receitasIsentasRepasse,
+    percentualRepasse,
+    repasseDevidoBruto,
+    creditoAdiantamentoDisponivel,
+    creditoAplicado,
+    repasseJaCompensado,
+    repasseQuitado,
+    repasseLiquidoAPagar,
+    itensCanceladosCount,
+    valorCanceladoTotal,
+    transferenciasInternasEntradaFisico: transfEntradaFisico,
+    transferenciasInternasSaidaFisico: transfSaidaFisico,
+    transferenciasInternasEntradaBanco: transfEntradaBanco,
+    transferenciasInternasSaidaBanco: transfSaidaBanco,
+    origemSaldoInicial
+  };
+}
+
+/**
+ * Validação de Custódia — Trava estrita fail-closed contra saldo a descoberto.
+ * Rejeita pagamentos com custódia indefinida (MISTO / PENDENTE_CONCILIACAO) ou saldo insuficiente.
+ */
+export function validarDisponibilidadeCustodia(
+  formaPagamento: string,
+  valor: number,
+  posicao: PosicaoFinanceiraSegregada,
+  meioExplicito?: MeioFinanceiro
+): ValidacaoCustodiaResult {
+  const meio = meioExplicito || sugerirMeioFinanceiro(formaPagamento);
+  const valSolicitado = round2(valor);
+
+  if (!Number.isFinite(valSolicitado) || valSolicitado <= 0) {
+    return {
+      permitido: false,
+      saldoDisponivel: 0,
+      valorSolicitado: 0,
+      diferenca: 0,
+      meio,
+      mensagem: 'Bloqueio de Custódia: Valor informado inválido para movimentação financeira.'
+    };
+  }
+
+  if (meio === 'CAIXA_FISICO') {
+    const disponivel = round2(posicao.saldoAtualFisico);
+    const permitido = valSolicitado <= disponivel;
+    return {
+      permitido,
+      saldoDisponivel: disponivel,
+      valorSolicitado: valSolicitado,
+      diferenca: round2(disponivel - valSolicitado),
+      meio,
+      mensagem: permitido
+        ? 'Saldo em Caixa Físico suficiente para efetivar o pagamento.'
+        : `Bloqueio de Custódia: Saldo insuficiente em Caixa Físico (Disponível: R$ ${disponivel.toFixed(2)}, Solicitado: R$ ${valSolicitado.toFixed(2)}). O regulamento institucional não permite despesa a descoberto.`
+    };
+  }
+
+  if (meio === 'CONTA_BANCARIA') {
+    const disponivel = round2(posicao.saldoAtualBanco);
+    const permitido = valSolicitado <= disponivel;
+    return {
+      permitido,
+      saldoDisponivel: disponivel,
+      valorSolicitado: valSolicitado,
+      diferenca: round2(disponivel - valSolicitado),
+      meio,
+      mensagem: permitido
+        ? 'Saldo em Conta Bancária suficiente para efetivar o pagamento.'
+        : `Bloqueio de Custódia: Saldo insuficiente em Conta Bancária/PIX (Disponível: R$ ${disponivel.toFixed(2)}, Solicitado: R$ ${valSolicitado.toFixed(2)}). O regulamento institucional não permite débito a descoberto.`
+    };
+  }
+
+  // Fail-closed: pagamento sem custódia definida (Misto / Pendente) deve ser segregado antes de efetivar
+  return {
+    permitido: false,
+    saldoDisponivel: 0,
+    valorSolicitado: valSolicitado,
+    diferenca: round2(-valSolicitado),
+    meio: 'PENDENTE_CONCILIACAO',
+    mensagem:
+      'Bloqueio de Custódia: Pagamento com meio Misto ou indefinido não pode ser lançado diretamente. Segregue o valor entre Caixa Físico (Dinheiro) e Conta Bancária (PIX).'
+  };
+}
+
+export function validarTransferenciaCustodia(params: {
+  origem: 'CAIXA_FISICO' | 'CONTA_BANCARIA';
+  destino: 'CAIXA_FISICO' | 'CONTA_BANCARIA';
+  valor: number;
+  posicao: PosicaoFinanceiraSegregada;
+}): ValidacaoCustodiaResult {
+  const { origem, destino, valor, posicao } = params;
+  if (origem === destino) {
+    return {
+      permitido: false,
+      saldoDisponivel: 0,
+      valorSolicitado: round2(valor),
+      diferenca: 0,
+      meio: origem,
+      mensagem: 'A custódia de origem e destino devem ser diferentes.'
+    };
+  }
+  return validarDisponibilidadeCustodia(
+    origem === 'CAIXA_FISICO' ? 'Dinheiro' : 'PIX',
+    valor,
+    posicao,
+    origem
+  );
+}
+
+export function gerarAberturaTransporteMensal(
+  posicaoAtual: PosicaoFinanceiraSegregada,
+  certificador: string
+): AberturaFinanceiraUnidade | null {
+  const proximaCompetencia = getProximoMes(posicaoAtual.mesReferencia);
+  if (!proximaCompetencia) return null;
+  const anoExercicio = Number(proximaCompetencia.slice(0, 4));
+  const saldoFisico = round2(posicaoAtual.saldoAtualFisico);
+  const saldoBanco = round2(posicaoAtual.saldoAtualBanco);
+
+  return {
+    id: `ab_${posicaoAtual.filialId}_${proximaCompetencia.replace('-', '_')}`,
+    filialId: posicaoAtual.filialId,
+    anoExercicio,
+    competencia: proximaCompetencia,
+    dataAbertura: `${proximaCompetencia}-01`,
+    saldoInicial: round2(saldoFisico + saldoBanco),
+    saldoInicialFisico: saldoFisico,
+    saldoInicialBanco: saldoBanco,
+    certificador,
+    documentoRef: `Transporte Homologado ${posicaoAtual.mesReferencia} → ${proximaCompetencia}`,
+    observacoes: `Saldos transportados automaticamente no fechamento de ${posicaoAtual.mesReferencia} (Físico: R$ ${saldoFisico.toFixed(2)} | Banco: R$ ${saldoBanco.toFixed(2)}).`
+  };
+}
+
+export function gerarHashSnapshotDeterministico(payload: unknown): string {
+  const json = JSON.stringify(payload);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < json.length; i++) {
+    const ch = json.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const part1 = (h1 >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  const part2 = (h2 >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  return `SSOT-${part1}${part2}`;
+}

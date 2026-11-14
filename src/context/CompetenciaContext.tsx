@@ -1,0 +1,36 @@
+import React, { createContext, useContext, useState } from 'react';
+
+interface CompetenciaContextType {
+  competenciaAtual: string;
+  setCompetenciaAtual: (comp: string) => void;
+  sincronizarCompetenciaUnidade: (filialId: string, datasAtividade: string[]) => void;
+}
+
+const CompetenciaContext = createContext<CompetenciaContextType>({
+  competenciaAtual: '2026-11',
+  setCompetenciaAtual: () => {},
+  sincronizarCompetenciaUnidade: () => {},
+});
+
+export const CompetenciaProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [competenciaAtual, setCompetenciaAtual] = useState<string>('2026-11');
+
+  const sincronizarCompetenciaUnidade = (_filialId: string, datasAtividade: string[]) => {
+    // Mantém a competência 2026-11 como padrão ou a mais recente das atividades >= 2026-11
+    if (datasAtividade.length > 0) {
+      const sorted = [...datasAtividade].sort().reverse();
+      const latest = sorted[0].substring(0, 7);
+      if (latest && latest >= '2026-11') setCompetenciaAtual(latest);
+    }
+  };
+
+  return (
+    <CompetenciaContext.Provider value={{ competenciaAtual, setCompetenciaAtual, sincronizarCompetenciaUnidade }}>
+      {children}
+    </CompetenciaContext.Provider>
+  );
+};
+
+export const useCompetencia = () => {
+  return useContext(CompetenciaContext);
+};

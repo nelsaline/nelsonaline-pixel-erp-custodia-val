@@ -1,0 +1,1475 @@
+import { supabase, isSupabaseConfigured } from './supabase';
+import {
+  Receita,
+  Despesa,
+  ContaPagar,
+  Dizimista,
+  PrestacaoContas,
+  AuditoriaLog,
+  OrcamentoAnual,
+  TransacaoBancaria,
+  Patrimonio,
+  Filial,
+  User,
+  UserRole,
+  AberturaFinanceiraUnidade,
+  TransferenciaCustodia,
+  SessaoApuracaoCulto,
+  SaldoInicialCertificado,
+  ConviteInstitucional
+} from '../types';
+import {
+  initialReceitas,
+  initialDespesas,
+  initialContasPagar,
+  initialDizimistas,
+  initialPrestacoes,
+  initialAuditoriaLogs,
+  initialOrcamentos,
+  initialTransacoesBancarias,
+  initialPatrimonios,
+  initialAberturas,
+  listFiliais,
+  listUsers
+} from '../mockData';
+import {
+  calcularPosicaoFinanceiraSegregada,
+  gerarAberturaTransporteMensal,
+  gerarHashSnapshotDeterministico,
+  isCompetenciaFechada
+} from '../utils/financeiroSegregado';
+import {
+  can,
+  canAccessFilialData,
+  canDarCienciaDirigente,
+  canDevolverPrestacao,
+  canHomologarPrestacao,
+  canSubmeterPrestacao,
+  Permission
+} from './permissions';
+
+void supabase;
+void isSupabaseConfigured;
+
+type Listener = () => void;
+const listeners: Set<Listener> = new Set();
+
+export function subscribeToDatabaseChanges(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function notifySubscribers(): void {
+  listeners.forEach(l => {
+    try {
+      l();
+    } catch (e) {
+      console.error('Erro em subscriber:', e);
+    }
+  });
+}
+
+const memoryFallbackStore = new Map<string, string>();
+
+export function resetLocalStoreForTests(): void {
+  memoryFallbackStore.clear();
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    localStorage.clear();
+  }
+}
+
+function storageGet(key: string): string | null {
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    return localStorage.getItem(key);
+  }
+  return memoryFallbackStore.get(key) ?? null;
+}
+
+function storageSet(key: string, value: string): void {
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    localStorage.setItem(key, value);
+  } else {
+    memoryFallbackStore.set(key, value);
+  }
+}
+
+function getStored<T>(key: string, fallback: T): T {
+  const item = storageGet(key);
+  if (!item) return fallback;
+  try {
+    return JSON.parse(item);
+  } catch {
+    return fallback;
+  }
+}
+
+function setStored<T>(key: string, value: T): void {
+  storageSet(key, JSON.stringify(value));
+  notifySubscribers();
+}
+
+function isProductionRuntime(): boolean {
+  const viteProd = typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.PROD);
+  const nodeProd =
+    typeof process !== 'undefined' &&
+    (process.env?.NODE_ENV === 'production' ||
+      process.env?.PROD === 'true' ||
+      process.env?.VERCEL_ENV === 'production');
+  return viteProd || nodeProd;
+}
+
+const PREVIEW_SANDBOX_ALLOWLIST = new Set([
+  'nelson.aline@gmail.com',
+  'marcos.presidente@igreja.org',
+  'tesoureiro.sede@adbras.org.br',
+  'adbrasparaibatesourariasede@gmail.com',
+  'tesouraria2.sede@adbras.org.br',
+  'alineroberta1975@gmail.com',
+  'tesoureiro2.f10@adbras.org.br',
+  'olhosdelincese@gmail.com'
+]);
+
+function hashCredential(password: string, email: string): string {
+  const input = `ADBRAS_PB::${email.trim().toLowerCase()}::${password}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= (ch + i) & 0xff;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `CRED-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function getCredentialsMap(): Record<string, string> {
+  const stored = getStored<Record<string, string> | null>('st_user_credentials', null);
+  return stored && typeof stored === 'object' ? stored : {};
+}
+
+export function sanitizeUserPublic(u: User & { password?: string }): User {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    filialId: u.filialId,
+    ativo: u.ativo !== false
+  };
+}
+
+export const databaseService = {
+  // RECEITAS
+  async getReceitas(requester?: User): Promise<Receita[]> {
+    const all = getStored<Receita[]>('st_receitas', initialReceitas);
+    if (requester && requester.filialId !== 'SEDE') {
+      return all.filter(r => r.filialId === requester.filialId);
+    }
+    return all;
+  },
+  async addReceita(rec: Omit<Receita, 'id' | 'criadoEm'>, actor?: User): Promise<Receita> {
+    if (actor) {
+      if (!can(actor, Permission.LANCAR_RECEITA)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para lançar receitas.');
+      }
+      if (!canAccessFilialData(actor, rec.filialId)) {
+        throw new Error('Acesso negado: operação restrita à própria congregação.');
+      }
+    }
+    const list = await this.getReceitas();
+    const created: Receita = {
+      ...rec,
+      id: `rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_receitas', [created, ...list]);
+    return created;
+  },
+  async retificarReceita(
+    id: string,
+    motivo: string,
+    retificadoPor: string,
+    substituicao?: Partial<Omit<Receita, 'id' | 'criadoEm'>>,
+    actor?: User
+  ): Promise<{ original: Receita; substituta?: Receita }> {
+    if (actor && !can(actor, Permission.RETIFICAR_RECEITA)) {
+      throw new Error('Acesso negado: perfil atual não possui permissão para retificar receitas.');
+    }
+    const motivoLimpo = (motivo || '').trim();
+    if (!motivoLimpo) {
+      throw new Error('Motivo da retificação/estorno é obrigatório para trilha de auditoria.');
+    }
+
+    const list = await this.getReceitas();
+    const idx = list.findIndex(r => r.id === id);
+    if (idx === -1) {
+      throw new Error('Receita original não encontrada.');
+    }
+    const atual = list[idx];
+    if (actor && !canAccessFilialData(actor, atual.filialId)) {
+      throw new Error('Acesso negado: retificação restrita à própria congregação.');
+    }
+    if (atual.cancelado || atual.statusContabil === 'RETIFICADO') {
+      throw new Error('Este lançamento de receita já foi estornado/retificado anteriormente.');
+    }
+
+    const agora = new Date().toISOString();
+    const original: Receita = {
+      ...atual,
+      cancelado: true,
+      statusContabil: 'RETIFICADO',
+      motivoRetificacao: motivoLimpo,
+      retificadoEm: agora,
+      retificadoPor
+    };
+
+    const nextList = [...list];
+    nextList[idx] = original;
+
+    let substituta: Receita | undefined;
+    if (substituicao && typeof substituicao.valor === 'number' && substituicao.valor > 0) {
+      substituta = {
+        ...atual,
+        ...substituicao,
+        id: `rec_ret_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        cancelado: false,
+        statusContabil: 'RETIFICADORA',
+        registroOriginalId: original.id,
+        motivoRetificacao: motivoLimpo,
+        criadoEm: agora,
+        criadoPor: retificadoPor
+      };
+      nextList.unshift(substituta);
+    }
+
+    setStored('st_receitas', nextList);
+    await this.addAuditoriaLog({
+      usuario: retificadoPor,
+      role: actor?.role || 'TESOUREIRO',
+      data: agora.split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: original.filialId,
+      acao: `[RETIFICAÇÃO RECEITA] Original ${original.id} (R$ ${original.valor.toFixed(2)}) retificada. Motivo: ${motivoLimpo}${substituta ? ` -> Nova ${substituta.id} (R$ ${substituta.valor.toFixed(2)})` : ' (Estorno integral)'}`
+    });
+
+    return { original, substituta };
+  },
+
+  // DESPESAS
+  async getDespesas(requester?: User): Promise<Despesa[]> {
+    const all = getStored<Despesa[]>('st_despesas', initialDespesas);
+    if (requester && requester.filialId !== 'SEDE') {
+      return all.filter(d => d.filialId === requester.filialId);
+    }
+    return all;
+  },
+  async addDespesa(desp: Omit<Despesa, 'id' | 'criadoEm'>, actor?: User): Promise<Despesa> {
+    if (actor) {
+      if (!can(actor, Permission.LANCAR_DESPESA)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para lançar despesas.');
+      }
+      if (!canAccessFilialData(actor, desp.filialId)) {
+        throw new Error('Acesso negado: operação restrita à própria congregação.');
+      }
+    }
+    const list = await this.getDespesas();
+    const created: Despesa = {
+      ...desp,
+      id: `des_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_despesas', [created, ...list]);
+    return created;
+  },
+  async updateDespesa(id: string, updates: Partial<Despesa>, actor?: User): Promise<Despesa | null> {
+    if (actor && !can(actor, Permission.HOMOLOGAR_PRESTACAO_SEDE)) {
+      throw new Error('Acesso negado: apenas Tesouraria da Sede pode atualizar/homologar despesa.');
+    }
+    const list = await this.getDespesas();
+    const idx = list.findIndex(d => d.id === id);
+    if (idx === -1) return null;
+    list[idx] = { ...list[idx], ...updates };
+    setStored('st_despesas', list);
+    return list[idx];
+  },
+  async retificarDespesa(
+    id: string,
+    motivo: string,
+    retificadoPor: string,
+    substituicao?: Partial<Omit<Despesa, 'id' | 'criadoEm'>>,
+    actor?: User
+  ): Promise<{ original: Despesa; substituta?: Despesa }> {
+    if (actor && !can(actor, Permission.RETIFICAR_DESPESA)) {
+      throw new Error('Acesso negado: perfil atual não possui permissão para retificar despesas.');
+    }
+    const motivoLimpo = (motivo || '').trim();
+    if (!motivoLimpo) {
+      throw new Error('Motivo da retificação/estorno é obrigatório para trilha de auditoria.');
+    }
+
+    const list = await this.getDespesas();
+    const idx = list.findIndex(d => d.id === id);
+    if (idx === -1) {
+      throw new Error('Despesa original não encontrada.');
+    }
+    const atual = list[idx];
+    if (actor && !canAccessFilialData(actor, atual.filialId)) {
+      throw new Error('Acesso negado: retificação restrita à própria congregação.');
+    }
+    if (atual.cancelado || atual.statusContabil === 'RETIFICADO') {
+      throw new Error('Este lançamento de despesa já foi estornado/retificado anteriormente.');
+    }
+
+    const agora = new Date().toISOString();
+    const original: Despesa = {
+      ...atual,
+      cancelado: true,
+      statusContabil: 'RETIFICADO',
+      motivoRetificacao: motivoLimpo,
+      retificadoEm: agora,
+      retificadoPor
+    };
+
+    const nextList = [...list];
+    nextList[idx] = original;
+
+    let substituta: Despesa | undefined;
+    if (substituicao && typeof substituicao.valor === 'number' && substituicao.valor > 0) {
+      substituta = {
+        ...atual,
+        ...substituicao,
+        id: `des_ret_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        cancelado: false,
+        statusContabil: 'RETIFICADORA',
+        registroOriginalId: original.id,
+        motivoRetificacao: motivoLimpo,
+        criadoEm: agora,
+        criadoPor: retificadoPor
+      };
+      nextList.unshift(substituta);
+    }
+
+    setStored('st_despesas', nextList);
+    await this.addAuditoriaLog({
+      usuario: retificadoPor,
+      role: 'TESOUREIRO',
+      data: agora.split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: original.filialId,
+      acao: `[RETIFICAÇÃO DESPESA] Original ${original.id} (R$ ${original.valor.toFixed(2)}) retificada. Motivo: ${motivoLimpo}${substituta ? ` -> Nova ${substituta.id} (R$ ${substituta.valor.toFixed(2)})` : ' (Estorno integral)'}`
+    });
+
+    return { original, substituta };
+  },
+
+  // TRANSFERÊNCIAS INTERNAS ENTRE CUSTÓDIAS (NEUTRAS)
+  async getTransferenciasCustodia(): Promise<TransferenciaCustodia[]> {
+    return getStored<TransferenciaCustodia[]>('st_transferencias_custodia', []);
+  },
+  async addTransferenciaCustodia(
+    tr: Omit<TransferenciaCustodia, 'id' | 'criadoEm'>,
+    actor?: User
+  ): Promise<TransferenciaCustodia> {
+    if (actor) {
+      if (!can(actor, Permission.TRANSFERIR_CUSTODIA)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para transferir entre custódias.');
+      }
+      if (!canAccessFilialData(actor, tr.filialId)) {
+        throw new Error('Acesso negado: operação restrita à própria congregação.');
+      }
+    }
+    if (tr.origem === tr.destino) {
+      throw new Error('Origem e destino da transferência de custódia devem ser distintos.');
+    }
+    if (!Number.isFinite(tr.valor) || tr.valor <= 0) {
+      throw new Error('Valor da transferência entre custódias deve ser maior que zero.');
+    }
+    const list = await this.getTransferenciasCustodia();
+    const created: TransferenciaCustodia = {
+      ...tr,
+      id: `trc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_transferencias_custodia', [created, ...list]);
+    return created;
+  },
+
+  // SESSÕES DE APURAÇÃO / FECHAMENTO DE CULTO
+  async getSessoesCulto(): Promise<SessaoApuracaoCulto[]> {
+    return getStored<SessaoApuracaoCulto[]>('st_sessoes_culto', []);
+  },
+  async addSessaoCulto(
+    sessao: Omit<SessaoApuracaoCulto, 'id' | 'criadoEm'>,
+    actor?: User
+  ): Promise<SessaoApuracaoCulto> {
+    if (actor) {
+      const reqPerm =
+        sessao.proposito === 'GERAR'
+          ? Permission.APURAR_CULTO_GERAR
+          : Permission.APURAR_CULTO_CONFERIR;
+      if (!can(actor, reqPerm)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para esta modalidade de apuração de culto.');
+      }
+      if (!canAccessFilialData(actor, sessao.filialId)) {
+        throw new Error('Acesso negado: operação restrita à própria congregação.');
+      }
+    }
+    const list = await this.getSessoesCulto();
+    if (
+      sessao.proposito === 'GERAR' &&
+      list.some(s => s.proposito === 'GERAR' && s.chaveUnica === sessao.chaveUnica)
+    ) {
+      throw new Error(
+        `Duplicidade bloqueada: já existe sessão GERADA para ${sessao.culto} em ${sessao.data}. Utilize "Apenas Conferir Lançamentos" ou retifique o lançamento original.`
+      );
+    }
+    const created: SessaoApuracaoCulto = {
+      ...sessao,
+      id: `ses_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_sessoes_culto', [created, ...list]);
+    return created;
+  },
+
+  // CONTAS A PAGAR
+  async getContasPagar(requester?: User): Promise<ContaPagar[]> {
+    const all = getStored<ContaPagar[]>('st_contas_pagar', initialContasPagar);
+    if (requester && requester.filialId !== 'SEDE') {
+      return all.filter(c => c.filialId === requester.filialId);
+    }
+    return all;
+  },
+  async addContaPagar(c: Omit<ContaPagar, 'id' | 'criadoEm'>, actor?: User): Promise<ContaPagar> {
+    if (actor) {
+      if (!can(actor, Permission.GERIR_CONTAS_PAGAR)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para agendar contas a pagar.');
+      }
+      if (!canAccessFilialData(actor, c.filialId)) {
+        throw new Error('Acesso negado: operação restrita à própria congregação.');
+      }
+    }
+    const list = await this.getContasPagar();
+    const created: ContaPagar = {
+      ...c,
+      id: `cp_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      criadoEm: new Date().toISOString().split('T')[0]
+    };
+    setStored('st_contas_pagar', [created, ...list]);
+    return created;
+  },
+  async updateContaPagar(id: string, updates: Partial<ContaPagar>, actor?: User): Promise<void> {
+    const list = await this.getContasPagar();
+    const idx = list.findIndex(c => c.id === id);
+    if (idx !== -1) {
+      if (actor) {
+        if (!can(actor, Permission.GERIR_CONTAS_PAGAR)) {
+          throw new Error('Acesso negado: perfil atual não possui permissão para baixar contas a pagar.');
+        }
+        if (!canAccessFilialData(actor, list[idx].filialId)) {
+          throw new Error('Acesso negado: operação restrita à própria congregação.');
+        }
+      }
+      list[idx] = { ...list[idx], ...updates };
+      setStored('st_contas_pagar', list);
+    }
+  },
+
+  // DIZIMISTAS
+  async getDizimistas(): Promise<Dizimista[]> {
+    return getStored<Dizimista[]>('st_dizimistas', initialDizimistas);
+  },
+  async addDizimista(diz: Omit<Dizimista, 'id' | 'criadoEm'>): Promise<Dizimista> {
+    const list = await this.getDizimistas();
+    const created: Dizimista = {
+      ...diz,
+      id: `diz_${Date.now()}`,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_dizimistas', [created, ...list]);
+    return created;
+  },
+
+  // PRESTAÇÕES DE CONTAS E HOMOLOGAÇÃO (LOTE 2)
+  async getPrestacoes(requester?: User): Promise<PrestacaoContas[]> {
+    const all = getStored<PrestacaoContas[]>('st_prestacoes', initialPrestacoes);
+    if (requester && requester.filialId !== 'SEDE') {
+      return all.filter(p => p.filialId === requester.filialId);
+    }
+    return all;
+  },
+  async addPrestacao(p: Omit<PrestacaoContas, 'id'>): Promise<PrestacaoContas> {
+    const list = await this.getPrestacoes();
+    const created: PrestacaoContas = {
+      ...p,
+      id: `pr_${Date.now()}`
+    };
+    setStored('st_prestacoes', [created, ...list]);
+    return created;
+  },
+  async updatePrestacao(id: string, updates: Partial<PrestacaoContas>): Promise<void> {
+    const list = await this.getPrestacoes();
+    const idx = list.findIndex(p => p.id === id);
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], ...updates };
+      setStored('st_prestacoes', list);
+    }
+  },
+  async submeterPrestacaoComFechamento(params: {
+    filialId: string;
+    mesReferencia: string;
+    enviadoPor: string;
+    enviadoPorUid?: string;
+    submitterUser?: User;
+    observacoes?: string;
+  }) {
+    if (params.submitterUser) {
+      const checkSub = canSubmeterPrestacao(params.submitterUser, params.filialId);
+      if (!checkSub.allowed) {
+        throw new Error(checkSub.reason || 'Usuário sem permissão para submeter prestação.');
+      }
+    }
+
+    const [list, receitas, despesas, aberturas, transferencias, closed] = await Promise.all([
+      this.getPrestacoes(),
+      this.getReceitas(),
+      this.getDespesas(),
+      this.getAberturas(),
+      this.getTransferenciasCustodia(),
+      this.getPeriodosEncerrados(params.filialId)
+    ]);
+
+    const existente = list.find(
+      p => p.filialId === params.filialId && p.mesReferencia === params.mesReferencia
+    );
+
+    if (
+      existente &&
+      (existente.status === 'Aprovado' ||
+        existente.status === 'Homologada' ||
+        isCompetenciaFechada(params.mesReferencia, params.filialId, closed, list))
+    ) {
+      throw new Error(
+        `Competência ${params.mesReferencia} já está homologada e encerrada para esta unidade. Submissão duplicada bloqueada.`
+      );
+    }
+
+    const versao = (existente?.versao || 0) + 1;
+
+    const posicaoSnapshot = calcularPosicaoFinanceiraSegregada({
+      filialId: params.filialId,
+      mesReferencia: params.mesReferencia,
+      receitas,
+      despesas,
+      aberturas,
+      prestacoes: list,
+      transferenciasInternas: transferencias
+    });
+
+    const hashIntegridade = gerarHashSnapshotDeterministico({
+      filialId: params.filialId,
+      mesReferencia: params.mesReferencia,
+      versao,
+      posicaoSnapshot
+    });
+
+    const prestacao: PrestacaoContas = {
+      id: existente?.id || `pr-${params.filialId}-${params.mesReferencia}`,
+      filialId: params.filialId,
+      mesReferencia: params.mesReferencia,
+      status: 'Em análise',
+      situacao:
+        existente?.vistoDirigenteLocal && existente.status !== 'Rejeitado'
+          ? 'Aguardando Homologação da Sede'
+          : 'Aguardando Ciência do Dirigente',
+      versao,
+      vistoDirigenteLocal:
+        existente?.status === 'Rejeitado' ? false : (existente?.vistoDirigenteLocal ?? false),
+      vistoPorUid:
+        existente?.status === 'Rejeitado' ? undefined : existente?.vistoPorUid,
+      dataVistoDirigente:
+        existente?.status === 'Rejeitado' ? undefined : existente?.dataVistoDirigente,
+      governancaDirigente:
+        existente?.status === 'Rejeitado' ? undefined : existente?.governancaDirigente,
+      enviadoPor: params.submitterUser?.name || params.enviadoPor,
+      enviadoPorUid: params.submitterUser?.id || params.enviadoPorUid,
+      enviadoEm: new Date().toISOString().split('T')[0],
+      observacoes: params.observacoes || 'Submissão formal mensal',
+      hashIntegridade,
+      snapshotFinanceiro: posicaoSnapshot
+    };
+
+    const fechamento = {
+      versao,
+      hashIntegridade,
+      posicaoSnapshot
+    };
+
+    const filtered = list.filter(
+      p => !(p.filialId === params.filialId && p.mesReferencia === params.mesReferencia)
+    );
+    setStored('st_prestacoes', [prestacao, ...filtered]);
+
+    await this.addAuditoriaLog({
+      usuario: prestacao.enviadoPor || params.enviadoPor,
+      role: params.submitterUser?.role || 'TESOUREIRO',
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: params.filialId,
+      acao: `[SUBMISSÃO PRESTAÇÃO] ${params.filialId}/${params.mesReferencia} v${versao} submetida. Hash: ${hashIntegridade} | Físico R$ ${posicaoSnapshot.saldoAtualFisico.toFixed(2)} | Banco R$ ${posicaoSnapshot.saldoAtualBanco.toFixed(2)}.`
+    });
+
+    return { prestacao, fechamento };
+  },
+  async darCienciaDirigente(
+    id: string,
+    dirigente: User,
+    observacoes?: string
+  ): Promise<PrestacaoContas> {
+    const list = await this.getPrestacoes();
+    const idx = list.findIndex(p => p.id === id);
+    if (idx === -1) {
+      throw new Error('Prestação de contas não localizada para concessão de ciência.');
+    }
+
+    const alvo = list[idx];
+    const check = canDarCienciaDirigente(dirigente, alvo);
+    if (!check.allowed) {
+      throw new Error(check.reason || 'Não autorizado a conceder ciência do Dirigente Local.');
+    }
+
+    const agoraIso = new Date().toISOString();
+    const updated: PrestacaoContas = {
+      ...alvo,
+      vistoDirigenteLocal: true,
+      vistoPorUid: dirigente.id,
+      dataVistoDirigente: agoraIso,
+      situacao: 'Aguardando Homologação da Sede',
+      governancaDirigente: {
+        cienciaStatus: 'Ciência Concedida',
+        dirigenteNome: dirigente.name,
+        dirigenteUid: dirigente.id,
+        dataCiencia: new Date().toLocaleDateString('pt-BR')
+      },
+      observacoes: observacoes ? `${alvo.observacoes || ''} | Ciência Dirigente: ${observacoes}`.trim() : alvo.observacoes
+    };
+
+    const nextList = [...list];
+    nextList[idx] = updated;
+    setStored('st_prestacoes', nextList);
+
+    await this.addAuditoriaLog({
+      usuario: dirigente.name,
+      role: dirigente.role,
+      data: agoraIso.split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: alvo.filialId,
+      acao: `[CIÊNCIA DIRIGENTE] Prestação ${alvo.filialId}/${alvo.mesReferencia} recebeu ciência obrigatória do Dirigente Local (${dirigente.name}).`
+    });
+
+    return updated;
+  },
+  async homologarPrestacaoSede(
+    id: string,
+    homologador: User | string,
+    observacoes?: string
+  ): Promise<PrestacaoContas | null> {
+    const list = await this.getPrestacoes();
+    const idx = list.findIndex(p => p.id === id);
+    if (idx === -1) return null;
+
+    const alvo = list[idx];
+
+    if (alvo.status === 'Aprovado' || alvo.status === 'Homologada') {
+      throw new Error(
+        `Duplicidade bloqueada: a prestação ${alvo.filialId}/${alvo.mesReferencia} já foi homologada anteriormente.`
+      );
+    }
+
+    const temCienciaDirigente = Boolean(
+      alvo.vistoDirigenteLocal || alvo.governancaDirigente?.cienciaStatus === 'Ciência Concedida'
+    );
+    if (!temCienciaDirigente) {
+      throw new Error(
+        'Homologação bloqueada: é obrigatória a ciência prévia do Dirigente Local antes da homologação pela Tesouraria da Sede.'
+      );
+    }
+
+    let homologadoPor: string;
+    let homologadoUid: string | undefined;
+    let homologadoRole: string = 'TESOUREIRO';
+
+    if (typeof homologador === 'string') {
+      homologadoPor = homologador;
+      if (alvo.enviadoPor && alvo.enviadoPor === homologadoPor) {
+        throw new Error(
+          'Segregação de funções: quem submeteu a prestação não pode homologar a mesma prestação.'
+        );
+      }
+    } else {
+      const check = canHomologarPrestacao(homologador, alvo);
+      if (!check.allowed) {
+        throw new Error(check.reason || 'Usuário não autorizado a homologar esta prestação.');
+      }
+      homologadoPor = homologador.name;
+      homologadoUid = homologador.id;
+      homologadoRole = homologador.role;
+    }
+
+    const dataHomologacao = new Date().toISOString().split('T')[0];
+
+    const [receitas, despesas, aberturas, transferencias] = await Promise.all([
+      this.getReceitas(),
+      this.getDespesas(),
+      this.getAberturas(),
+      this.getTransferenciasCustodia()
+    ]);
+
+    const posicaoFinal = calcularPosicaoFinanceiraSegregada({
+      filialId: alvo.filialId,
+      mesReferencia: alvo.mesReferencia,
+      receitas,
+      despesas,
+      aberturas,
+      prestacoes: list,
+      transferenciasInternas: transferencias
+    });
+
+    const versaoAtual = alvo.versao || 1;
+    const hashFinal = gerarHashSnapshotDeterministico({
+      filialId: alvo.filialId,
+      mesReferencia: alvo.mesReferencia,
+      versao: versaoAtual,
+      posicaoSnapshot: posicaoFinal
+    });
+
+    const updatedPrestacao: PrestacaoContas = {
+      ...alvo,
+      status: 'Aprovado',
+      situacao: 'Homologada pela Sede',
+      analisadoPor: homologadoPor,
+      analisadoPorUid: homologadoUid,
+      analisadoEm: dataHomologacao,
+      observacoes: observacoes || alvo.observacoes,
+      snapshotFinanceiro: posicaoFinal,
+      hashIntegridade: hashFinal,
+      fechadoEm: new Date().toISOString()
+    };
+
+    const nextList = [...list];
+    nextList[idx] = updatedPrestacao;
+    setStored('st_prestacoes', nextList);
+
+    // Fechar competência homologada para a filial
+    await this.savePeriodoEncerramento(alvo.filialId, alvo.mesReferencia, homologadoPor);
+
+    // Gerar transporte certificado M -> M+1 vinculado ao hash
+    const transporte = gerarAberturaTransporteMensal(posicaoFinal, homologadoPor);
+    if (transporte) {
+      await this.saveAbertura({
+        ...transporte,
+        documentoRef: `${transporte.documentoRef} (${hashFinal})`
+      });
+    }
+
+    await this.addAuditoriaLog({
+      usuario: homologadoPor,
+      role: homologadoRole,
+      data: dataHomologacao,
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: alvo.filialId,
+      acao: `[HOMOLOGAÇÃO SEDE] Prestação ${alvo.filialId}/${alvo.mesReferencia} homologada (${homologadoRole}). Hash: ${hashFinal} | Saldo transportado: Físico R$ ${posicaoFinal.saldoAtualFisico.toFixed(2)} | Banco R$ ${posicaoFinal.saldoAtualBanco.toFixed(2)}.`
+    });
+
+    return updatedPrestacao;
+  },
+  async devolverPrestacaoSede(
+    id: string,
+    analista: User | string,
+    motivo: string
+  ): Promise<PrestacaoContas> {
+    const motivoLimpo = (motivo || '').trim();
+    if (!motivoLimpo) {
+      throw new Error('Motivo da devolução/rejeição é obrigatório para rastreabilidade.');
+    }
+
+    const list = await this.getPrestacoes();
+    const idx = list.findIndex(p => p.id === id);
+    if (idx === -1) {
+      throw new Error('Prestação de contas não encontrada.');
+    }
+    const alvo = list[idx];
+    if (alvo.status === 'Aprovado' || alvo.status === 'Homologada') {
+      throw new Error('Não é possível devolver uma prestação já homologada pela Sede.');
+    }
+
+    let analisadoPor: string;
+    let analisadoUid: string | undefined;
+    let analistaRole = 'TESOUREIRO';
+
+    if (typeof analista === 'string') {
+      analisadoPor = analista;
+    } else {
+      const checkDevolver = canDevolverPrestacao(analista, alvo);
+      if (!checkDevolver.allowed) {
+        throw new Error(
+          checkDevolver.reason ||
+            'Apenas a Tesouraria da Sede ou o Dirigente Local da congregação pode devolver prestações.'
+        );
+      }
+      analisadoPor = analista.name;
+      analisadoUid = analista.id;
+      analistaRole = analista.role;
+    }
+
+    const dataAnalise = new Date().toISOString().split('T')[0];
+    const updated: PrestacaoContas = {
+      ...alvo,
+      status: 'Rejeitado',
+      situacao: 'Rejeitada / Devolvida',
+      motivoRejeicao: motivoLimpo,
+      observacoes: motivoLimpo,
+      analisadoPor,
+      analisadoPorUid: analisadoUid,
+      analisadoEm: dataAnalise
+    };
+
+    const nextList = [...list];
+    nextList[idx] = updated;
+    setStored('st_prestacoes', nextList);
+
+    await this.addAuditoriaLog({
+      usuario: analisadoPor,
+      role: analistaRole,
+      data: dataAnalise,
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: alvo.filialId,
+      acao: `[DEVOLUÇÃO PRESTAÇÃO] ${alvo.filialId}/${alvo.mesReferencia} devolvida para ajustes. Motivo: ${motivoLimpo}`
+    });
+
+    return updated;
+  },
+
+  // AUDITORIA LOGS
+  async getAuditoriaLogs(): Promise<AuditoriaLog[]> {
+    return getStored<AuditoriaLog[]>('st_auditoria_logs', initialAuditoriaLogs);
+  },
+  async addAuditoriaLog(log: Omit<AuditoriaLog, 'id'>): Promise<void> {
+    const list = await this.getAuditoriaLogs();
+    const created: AuditoriaLog = {
+      ...log,
+      id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`
+    };
+    setStored('st_auditoria_logs', [created, ...list.slice(0, 199)]);
+  },
+
+  // ORÇAMENTO
+  async getOrcamentos(): Promise<OrcamentoAnual[]> {
+    return getStored<OrcamentoAnual[]>('st_orcamentos_anual', initialOrcamentos);
+  },
+  async saveOrcamento(item: OrcamentoAnual): Promise<void> {
+    const list = await this.getOrcamentos();
+    const filtered = list.filter(o => o.filialId !== item.filialId || o.ano !== item.ano);
+    setStored('st_orcamentos_anual', [item, ...filtered]);
+  },
+
+  // TRANSAÇÕES BANCÁRIAS
+  async getTransacoesBancarias(): Promise<TransacaoBancaria[]> {
+    return getStored<TransacaoBancaria[]>('st_transacoes_bancarias', initialTransacoesBancarias);
+  },
+  async updateTransacaoBancaria(
+    id: string,
+    updates: Partial<TransacaoBancaria>,
+    _filialId?: string
+  ): Promise<void> {
+    const list = await this.getTransacoesBancarias();
+    const idx = list.findIndex(t => t.id === id);
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], ...updates };
+      setStored('st_transacoes_bancarias', list);
+    }
+  },
+  async saveTransacoesBancarias(items: TransacaoBancaria[], _filialId?: string): Promise<void> {
+    setStored('st_transacoes_bancarias', items);
+  },
+
+  // PATRIMÔNIO
+  async getPatrimonios(requester?: User): Promise<Patrimonio[]> {
+    const all = getStored<Patrimonio[]>('st_patrimonios', initialPatrimonios);
+    if (requester && requester.filialId !== 'SEDE') {
+      return all.filter(p => p.filialId === requester.filialId);
+    }
+    return all;
+  },
+  async addPatrimonio(
+    item: Omit<Patrimonio, 'id' | 'codigoPatrimonial' | 'criadoEm'>,
+    _fotoFile?: File,
+    actor?: User
+  ): Promise<Patrimonio> {
+    if (actor) {
+      if (!can(actor, Permission.GERIR_PATRIMONIO)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para gestão patrimonial.');
+      }
+      if (!canAccessFilialData(actor, item.filialId)) {
+        throw new Error('Acesso negado: gestão patrimonial restrita à própria congregação.');
+      }
+    }
+    const list = await this.getPatrimonios();
+    const created: Patrimonio = {
+      ...item,
+      id: `pat_${Date.now()}`,
+      codigoPatrimonial: `PAT-${item.filialId}-${Math.floor(100 + Math.random() * 900)}`,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_patrimonios', [created, ...list]);
+    return created;
+  },
+  async updatePatrimonio(id: string, updates: Partial<Patrimonio>, actor?: User): Promise<Patrimonio | null> {
+    const list = await this.getPatrimonios();
+    const idx = list.findIndex(p => p.id === id);
+    if (idx === -1) return null;
+    if (actor) {
+      if (!can(actor, Permission.GERIR_PATRIMONIO)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para alterar patrimônio.');
+      }
+      if (!canAccessFilialData(actor, list[idx].filialId)) {
+        throw new Error('Acesso negado: gestão patrimonial restrita à própria congregação.');
+      }
+    }
+    list[idx] = { ...list[idx], ...updates };
+    setStored('st_patrimonios', list);
+    return list[idx];
+  },
+  async deletePatrimonio(id: string, actor?: User): Promise<void> {
+    const list = await this.getPatrimonios();
+    const alvo = list.find(p => p.id === id);
+    if (actor) {
+      if (!can(actor, Permission.GERIR_PATRIMONIO)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para baixar patrimônio.');
+      }
+      if (alvo && !canAccessFilialData(actor, alvo.filialId)) {
+        throw new Error('Acesso negado: baixa patrimonial restrita à própria congregação.');
+      }
+    }
+    setStored('st_patrimonios', list.filter(p => p.id !== id));
+  },
+
+  // TRANSFERÊNCIAS EMERGENCIAIS
+  async getTransferenciasEmergenciais(): Promise<any[]> {
+    return getStored<any[]>('st_transferencias_emergenciais', []);
+  },
+
+  // ABERTURAS
+  async getAberturas(): Promise<AberturaFinanceiraUnidade[]> {
+    return getStored<AberturaFinanceiraUnidade[]>('st_aberturas_unidade', initialAberturas);
+  },
+  async saveAbertura(ab: AberturaFinanceiraUnidade): Promise<void> {
+    const list = await this.getAberturas();
+    const filtered = list.filter(
+      a =>
+        !(
+          a.filialId === ab.filialId &&
+          ((ab.competencia && a.competencia === ab.competencia) ||
+            (!ab.competencia && !a.competencia && a.anoExercicio === ab.anoExercicio))
+        )
+    );
+    setStored('st_aberturas_unidade', [ab, ...filtered]);
+  },
+
+  // PERÍODOS ENCERRADOS
+  async getPeriodosEncerrados(_filialId?: string): Promise<string[]> {
+    return getStored<string[]>('st_closed_months', []);
+  },
+  async savePeriodoEncerramento(
+    filialId: string,
+    periodo: string,
+    _fechadoPor?: string
+  ): Promise<string[]> {
+    const chave = periodo.includes(':') ? periodo : `${filialId}:${periodo}`;
+    const list = await this.getPeriodosEncerrados(filialId);
+    if (!list.includes(chave)) {
+      const updated = [...list, chave];
+      setStored('st_closed_months', updated);
+      return updated;
+    }
+    return list;
+  },
+
+  // IGREJAS
+  async getIgrejas(): Promise<Filial[]> {
+    return getStored<Filial[]>('st_filiais', listFiliais);
+  },
+
+  // SALDOS INICIAIS CERTIFICADOS
+  async getSaldosIniciaisCertificados(): Promise<SaldoInicialCertificado[]> {
+    const aberturas = await this.getAberturas();
+    return aberturas.map(ab => ({
+      id: ab.id,
+      filialId: ab.filialId,
+      competencia: ab.competencia || `${ab.anoExercicio || 2026}-01`,
+      saldoFisico: ab.saldoInicialFisico ?? (ab.saldoInicial || 0),
+      saldoBanco: ab.saldoInicialBanco ?? 0,
+      certificador: ab.certificador || 'Tesouraria Geral da Sede AD Brás PB',
+      dataCertificacao: ab.dataAbertura || '2026-11-01',
+      documentoRef: ab.documentoRef || 'Certidão de Abertura Financeira',
+      observacoes: ab.observacoes
+    }));
+  },
+
+  // USUÁRIOS, CONVITES E AUTENTICAÇÃO (LOTE 3 — PERSISTÊNCIA & FAIL-CLOSED)
+  async getUsers(requester?: User): Promise<User[]> {
+    const scopeResult = (list: User[]): User[] => {
+      if (requester && requester.filialId !== 'SEDE') {
+        return list.filter(u => u.filialId === requester.filialId);
+      }
+      return list;
+    };
+    const stored = getStored<User[] | null>('st_users_directory', null);
+    if (Array.isArray(stored) && stored.length > 0) {
+      // Garantir que novos perfis canônicos do seed (ex: SEGUNDO_TESOUREIRO) existam na lista se ainda não cadastrados
+      const emails = new Set(stored.map(u => u.email.toLowerCase()));
+      const missing = listUsers.filter(lu => !emails.has(lu.email.toLowerCase()));
+      if (missing.length > 0) {
+        const merged = [...stored, ...missing].map(sanitizeUserPublic);
+        setStored('st_users_directory', merged);
+        return scopeResult(merged);
+      }
+      return scopeResult(stored.map(sanitizeUserPublic));
+    }
+    const seeded = listUsers.map(sanitizeUserPublic);
+    setStored('st_users_directory', seeded);
+    return scopeResult(seeded);
+  },
+
+  async toggleUserActive(userId: string, ativo: boolean, requester: User): Promise<User> {
+    if (!can(requester, Permission.SETTINGS_USERS)) {
+      throw new Error('Não autorizado: apenas ADMIN ou PASTOR podem ativar/desativar usuários.');
+    }
+    if (userId === requester.id && !ativo) {
+      throw new Error('Você não pode desativar a própria conta ativa.');
+    }
+    const users = await this.getUsers();
+    const idx = users.findIndex(u => u.id === userId);
+    if (idx === -1) {
+      throw new Error('Usuário não localizado no diretório.');
+    }
+    const target = users[idx];
+    if (requester.role === 'PASTOR') {
+      if (target.role === 'ADMIN') {
+        throw new Error('Pastores não possuem alçada para alterar contas ADMIN (TI).');
+      }
+      if (requester.filialId !== 'SEDE' && target.filialId !== requester.filialId) {
+        throw new Error('Pastor local só pode gerenciar usuários da própria congregação.');
+      }
+    }
+
+    const updatedUser = { ...target, ativo };
+    const nextUsers = [...users];
+    nextUsers[idx] = updatedUser;
+    setStored('st_users_directory', nextUsers);
+
+    await this.addAuditoriaLog({
+      usuario: requester.name,
+      role: requester.role,
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: target.filialId,
+      acao: `[USUÁRIOS] Conta ${target.email} alterada para ${ativo ? 'ATIVA' : 'INATIVA'} por ${requester.name}.`
+    });
+
+    return updatedUser;
+  },
+
+  async getInvitations(): Promise<ConviteInstitucional[]> {
+    return getStored<ConviteInstitucional[]>('st_invitations', []);
+  },
+
+  async createInvitation(params: {
+    inviteeEmail: string;
+    role: UserRole;
+    filialId: string;
+    requester: User;
+  }): Promise<ConviteInstitucional> {
+    const { requester, role, filialId } = params;
+    const cleanEmail = params.inviteeEmail.trim().toLowerCase();
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Informe um e-mail válido para emissão de convite.');
+    }
+    if (!can(requester, Permission.SETTINGS_USERS)) {
+      throw new Error('Apenas administradores ou pastores autorizados podem emitir convites.');
+    }
+    if (role === 'ADMIN' && requester.role !== 'ADMIN') {
+      throw new Error('Acesso não autorizado: apenas administradores de TI podem emitir convites ADMIN.');
+    }
+    if (requester.role === 'PASTOR' && filialId !== requester.filialId) {
+      throw new Error('Fora da alçada institucional: pastores só podem convidar para sua própria congregação.');
+    }
+    if ((filialId === 'SEDE' || role === 'ADMIN') && requester.filialId !== 'SEDE') {
+      throw new Error('Acesso não autorizado: convites para a Sede exigem vínculo com a Sede.');
+    }
+
+    const existingUsers = await this.getUsers();
+    if (existingUsers.some(u => u.email.toLowerCase() === cleanEmail)) {
+      throw new Error('Já existe uma conta cadastrada com este e-mail.');
+    }
+
+    const token = `ADBRAS-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    const now = new Date();
+    const expires = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+    const invite: ConviteInstitucional = {
+      id: `conv_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      email: cleanEmail,
+      role,
+      filialId,
+      token,
+      status: 'Pendente',
+      criadoPor: requester.name,
+      criadoEm: now.toISOString(),
+      expiresAt: expires.toISOString()
+    };
+
+    const list = await this.getInvitations();
+    setStored('st_invitations', [invite, ...list]);
+
+    await this.addAuditoriaLog({
+      usuario: requester.name,
+      role: requester.role,
+      data: now.toISOString().split('T')[0],
+      hora: now.toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: filialId,
+      acao: `[CONVITE EMITIDO] Convite ${invite.id} para ${cleanEmail} (${role} • ${filialId}).`
+    });
+
+    return invite;
+  },
+
+  async verifyInvitation(token: string, email?: string): Promise<ConviteInstitucional> {
+    const cleanToken = (token || '').trim().toUpperCase();
+    if (!cleanToken) {
+      throw new Error('Informe o código de convite institucional.');
+    }
+    const list = await this.getInvitations();
+    const found = list.find(c => c.token.toUpperCase() === cleanToken);
+    if (!found) {
+      throw new Error('Código de convite não localizado ou inválido.');
+    }
+    if (found.status !== 'Pendente') {
+      throw new Error(`Este convite não está mais pendente (status atual: ${found.status}).`);
+    }
+    if (new Date(found.expiresAt).getTime() < Date.now()) {
+      throw new Error('Este convite institucional expirou.');
+    }
+    if (email && found.email.toLowerCase() !== email.trim().toLowerCase()) {
+      throw new Error('Este convite foi emitido exclusivamente para outro endereço de e-mail.');
+    }
+    return found;
+  },
+
+  async acceptInvitation(params: {
+    token: string;
+    email: string;
+    name: string;
+    password: string;
+  }): Promise<User> {
+    const cleanEmail = params.email.trim().toLowerCase();
+    const cleanName = params.name.trim();
+    if (!cleanName || cleanName.length < 3) {
+      throw new Error('Informe seu nome completo para concluir o cadastro.');
+    }
+    if (
+      !params.password ||
+      params.password.length < 8 ||
+      !/[A-Z]/.test(params.password) ||
+      !/[0-9]/.test(params.password)
+    ) {
+      throw new Error(
+        'Senha fraca: informe no mínimo 8 caracteres, com pelo menos uma letra maiúscula e um número.'
+      );
+    }
+
+    const invite = await this.verifyInvitation(params.token, cleanEmail);
+    const invites = await this.getInvitations();
+    const updatedInvites = invites.map(c =>
+      c.id === invite.id ? { ...c, status: 'Aceito' as const } : c
+    );
+    setStored('st_invitations', updatedInvites);
+
+    const newUser: User = {
+      id: `u_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      name: cleanName,
+      email: cleanEmail,
+      role: invite.role,
+      filialId: invite.filialId,
+      ativo: false // Aguardando homologação administrativa da Sede
+    };
+
+    const users = await this.getUsers();
+    setStored('st_users_directory', [...users, newUser]);
+
+    const credMap = getCredentialsMap();
+    credMap[cleanEmail] = hashCredential(params.password, cleanEmail);
+    setStored('st_user_credentials', credMap);
+
+    await this.addAuditoriaLog({
+      usuario: cleanEmail,
+      role: invite.role,
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: invite.filialId,
+      acao: `[CONVITE ACEITO] Cadastro concluído por ${cleanEmail} (${invite.role} • ${invite.filialId}). Conta criada como PENDENTE aguardando homologação.`
+    });
+
+    return sanitizeUserPublic(newUser);
+  },
+
+  async authenticateLocalUser(email: string, password: string): Promise<User> {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      throw new Error('E-mail e senha são obrigatórios.');
+    }
+
+    const users = await this.getUsers();
+    const matched = users.find(u => u.email.toLowerCase() === cleanEmail);
+    if (!matched) {
+      await this.addAuditoriaLog({
+        usuario: cleanEmail,
+        role: 'UNKNOWN',
+        data: new Date().toISOString().split('T')[0],
+        hora: new Date().toLocaleTimeString('pt-BR'),
+        ip: '127.0.0.1',
+        acao: `[AUTH FALHA] Tentativa de login com e-mail não cadastrado (${cleanEmail}).`
+      });
+      throw new Error('Credenciais inválidas: e-mail ou senha incorretos.');
+    }
+
+    if (matched.ativo === false) {
+      await this.addAuditoriaLog({
+        usuario: matched.email,
+        role: matched.role,
+        data: new Date().toISOString().split('T')[0],
+        hora: new Date().toLocaleTimeString('pt-BR'),
+        ip: '127.0.0.1',
+        filial_id: matched.filialId,
+        acao: `[AUTH BLOQUEADA] Tentativa de login de conta INATIVA/PENDENTE (${matched.email}).`
+      });
+      throw new Error('Esta conta está INATIVA ou aguardando homologação administrativa da Sede.');
+    }
+
+    const credMap = getCredentialsMap();
+    const expectedHash = credMap[cleanEmail];
+    const providedHash = hashCredential(password, cleanEmail);
+
+    if (!expectedHash || providedHash !== expectedHash) {
+      await this.addAuditoriaLog({
+        usuario: matched.email,
+        role: matched.role,
+        data: new Date().toISOString().split('T')[0],
+        hora: new Date().toLocaleTimeString('pt-BR'),
+        ip: '127.0.0.1',
+        filial_id: matched.filialId,
+        acao: `[AUTH FALHA] Senha incorreta ou credencial não registrada para ${matched.email}.`
+      });
+      throw new Error('Credenciais inválidas: e-mail ou senha incorretos.');
+    }
+
+    await this.addAuditoriaLog({
+      usuario: matched.email,
+      role: matched.role,
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: matched.filialId,
+      acao: `[AUTH SUCESSO] Login autenticado para ${matched.email} (${matched.role}).`
+    });
+
+    return sanitizeUserPublic(matched);
+  },
+
+  async authenticateUser(
+    email: string,
+    password: string
+  ): Promise<
+    | { status: 'success'; user: User }
+    | { status: '2fa_required'; tempToken: string; simulatedCode?: string }
+  > {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      throw new Error('E-mail e senha são obrigatórios.');
+    }
+
+    // Primeiro verifica status local se conta já estiver no diretório local (ex.: desativada localmente em sandbox)
+    const localUsers = await this.getUsers();
+    const localMatch = localUsers.find(u => u.email.toLowerCase() === cleanEmail);
+    if (localMatch && localMatch.ativo === false) {
+      throw new Error('Esta conta está INATIVA ou aguardando homologação administrativa da Sede.');
+    }
+
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, password })
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (res.ok) {
+            if (data.status === '2fa_required') {
+              return {
+                status: '2fa_required',
+                tempToken: data.tempToken,
+                simulatedCode: data.simulatedCode
+              };
+            }
+            if (data.status === 'success' && data.user) {
+              return { status: 'success', user: sanitizeUserPublic(data.user) };
+            }
+          } else if (res.status === 401 || res.status === 403 || res.status === 429) {
+            throw new Error(data.error || 'E-mail ou senha incorretos.');
+          }
+        }
+      } catch (err: any) {
+        if (
+          err?.message &&
+          (err.message.includes('incorretos') ||
+            err.message.includes('INATIVA') ||
+            err.message.includes('bloquead') ||
+            err.message.includes('Falha'))
+        ) {
+          throw err;
+        }
+        // Fallback estrito para autenticação local apenas quando offline/sem servidor HTTP
+      }
+    }
+
+    const user = await this.authenticateLocalUser(cleanEmail, password);
+    return { status: 'success', user };
+  },
+
+  async verify2faCode(tempToken: string, code: string): Promise<User> {
+    const res = await fetch('/api/auth/verify-2fa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tempToken, code })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.user) {
+      throw new Error(data.error || 'Código 2FA inválido ou expirado.');
+    }
+    return sanitizeUserPublic(data.user);
+  },
+
+  async changeLocalPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    const users = await this.getUsers();
+    const user = users.find(u => u.id === userId);
+    if (!user) {
+      throw new Error('Usuário não encontrado.');
+    }
+    if (
+      !newPassword ||
+      newPassword.length < 8 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[0-9]/.test(newPassword)
+    ) {
+      throw new Error(
+        'Nova senha deve ter no mínimo 8 caracteres, uma letra maiúscula e um número.'
+      );
+    }
+
+    const cleanEmail = user.email.toLowerCase();
+    const credMap = getCredentialsMap();
+    const expectedHash = credMap[cleanEmail];
+    if (!expectedHash || hashCredential(currentPassword, cleanEmail) !== expectedHash) {
+      throw new Error('Senha atual incorreta.');
+    }
+
+    credMap[cleanEmail] = hashCredential(newPassword, cleanEmail);
+    setStored('st_user_credentials', credMap);
+
+    await this.addAuditoriaLog({
+      usuario: user.email,
+      role: user.role,
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: user.filialId,
+      acao: `[SENHA ALTERADA] Credencial atualizada com sucesso por ${user.email}.`
+    });
+  },
+
+  // AUTH USER (FAIL-CLOSED — ZERO FALLBACK PRIVILEGIADO)
+  async getUsuarioByAuthUid(uid: string): Promise<User | null> {
+    if (!uid || !uid.trim()) return null;
+    const users = await this.getUsers();
+    const found = users.find(u => u.id === uid && u.ativo !== false);
+    return found ? sanitizeUserPublic(found) : null;
+  },
+
+  async setTestCredential(email: string, password: string): Promise<void> {
+    if (isProductionRuntime()) {
+      throw new Error('Acesso negado: registro de credencial de teste bloqueado em produção.');
+    }
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const credMap = getCredentialsMap();
+    credMap[cleanEmail] = hashCredential(password, cleanEmail);
+    setStored('st_user_credentials', credMap);
+  },
+
+  async authenticateSandboxUser(email: string): Promise<User> {
+    if (isProductionRuntime()) {
+      throw new Error('Acesso negado: seleção rápida de perfil não é permitida em ambiente de produção.');
+    }
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail || !PREVIEW_SANDBOX_ALLOWLIST.has(cleanEmail)) {
+      throw new Error('Acesso negado: identidade não autorizada para acesso rápido de preview.');
+    }
+
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      const res = await fetch('/api/auth/preview-sandbox-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail })
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Acesso negado pelo servidor sandbox.');
+        }
+        if (data.user) {
+          return sanitizeUserPublic(data.user);
+        }
+      }
+      if (!res.ok) {
+        throw new Error('Falha na validação sandbox no servidor.');
+      }
+    }
+
+    const users = await this.getUsers();
+    const matched = users.find(u => u.email.toLowerCase() === cleanEmail);
+    if (!matched) {
+      throw new Error('Usuário de teste não localizado.');
+    }
+    if (matched.ativo === false) {
+      throw new Error('Esta conta de teste está inativa.');
+    }
+    return sanitizeUserPublic(matched);
+  }
+};

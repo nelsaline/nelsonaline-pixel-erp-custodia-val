@@ -1,0 +1,1143 @@
+import { 
+  FechamentoFinanceiroUnidade, 
+  Receita, 
+  Despesa, 
+  StatusFechamentoFinanceiro,
+  FechamentoRepasseInfo,
+  Filial,
+  MovimentacaoCustodia,
+  AberturaFinanceiraUnidade,
+  SaldoInicialCertificado
+} from '../types';
+import { safeStorage } from './databaseService';
+import { isSupabaseConfigured } from './supabase';
+import { calcularRepasseInstitucional, isDespesaRepasseSede } from './repasseEngine';
+import { calcularBalancoSegregado, despesaElegivelParaPosicaoFinanceira } from '../utils/financeiroSegregado';
+const STORAGE_KEY = 'st_fechamentos_unidade';
+/** Status de cancelamento é normalizado para impedir contaminação de saldos por variação de caixa/serialização. */
+function despesaEstaCancelada(despesa: Partial<Despesa>): boolean {
+  const status = String(despesa.status || '').trim().toLocaleLowerCase('pt-BR');
+  return despesa.cancelado === true || status === 'cancelada' || status === 'estornada';
+}
+
+export const STORAGE_KEY_ABERTURAS = 'st_aberturas_unidade';
+export const STORAGE_KEY_SALDOS_CERTIFICADOS = 'st_saldos_iniciais_certificados';
+
+// Cache em memória para saldos iniciais certificados (SSOT: public.saldos_iniciais_certificados)
+// Não semear certificados institucionais em memória com dados fixos.
+// Uma posição só é "certificada" quando vier da fonte canônica validada.
+const saldosCertificadosMemStore: Record<string, SaldoInicialCertificado> = {};
+
+export function registrarSaldoCertificadoEmMemoria(saldo: SaldoInicialCertificado): void {
+  if (!saldo || !saldo.igreja_id) return;
+  saldosCertificadosMemStore[saldo.igreja_id] = saldo;
+  try {
+    const list = listarSaldosCertificadosEmMemoria();
+    const idx = list.findIndex(s => s.igreja_id === saldo.igreja_id);
+    if (idx >= 0) {
+      list[idx] = saldo;
+    } else {
+      list.push(saldo);
+    }
+    safeStorage.setItem(STORAGE_KEY_SALDOS_CERTIFICADOS, JSON.stringify(list));
+  } catch {}
+}
+
+export function obterSaldoCertificadoUnidade(
+  unidadeId: string,
+  saldosList?: SaldoInicialCertificado[]
+): SaldoInicialCertificado | undefined {
+  // ID histórico foi criado por fixture local e não comprova certificação real.
+  // Ignorá-lo também quando persistido em cache por uma versão anterior do app.
+  const isFixtureNaoCertificada = (saldo: SaldoInicialCertificado) =>
+    saldo.igreja_id === 'FILIAL_10' &&
+    saldo.competencia_entrada === '2026-09' &&
+    saldo.id === 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+
+  if (saldosList && Array.isArray(saldosList) && saldosList.length > 0) {
+    const found = saldosList.find(s => s.igreja_id === unidadeId); // Lista fornecida explicitamente pela fonte chamadora tem precedência sobre cache legado.
+    if (found) return found;
+  }
+  const memory = saldosCertificadosMemStore[unidadeId];
+  if (memory && !isFixtureNaoCertificada(memory)) return memory;
+
+  try {
+    const saved = safeStorage.getItem(STORAGE_KEY_SALDOS_CERTIFICADOS);
+    if (saved) {
+      const list: SaldoInicialCertificado[] = JSON.parse(saved);
+      const found = list.find(s => s.igreja_id === unidadeId && !isFixtureNaoCertificada(s));
+      if (found) {
+        saldosCertificadosMemStore[unidadeId] = found;
+        return found;
+      }
+    }
+  } catch {}
+  return undefined;
+}
+
+export function listarSaldosCertificadosEmMemoria(): SaldoInicialCertificado[] {
+  try {
+    const saved = safeStorage.getItem(STORAGE_KEY_SALDOS_CERTIFICADOS);
+    if (saved) {
+      const list: SaldoInicialCertificado[] = JSON.parse(saved);
+      if (Array.isArray(list)) return list;
+    }
+  } catch {}
+  return Object.values(saldosCertificadosMemStore);
+}
+
+/**
+ * Utilitário de manipulação de competências 'YYYY-MM'
+ */
+export function getProximaCompetencia(competencia: string): string {
+  const [anoStr, mesStr] = competencia.split('-');
+  let ano = parseInt(anoStr, 10);
+  let mes = parseInt(mesStr, 10);
+  mes += 1;
+  if (mes > 12) {
+    mes = 1;
+    ano += 1;
+  }
+  return `${ano}-${String(mes).padStart(2, '0')}`;
+}
+
+export function getCompetenciaAnterior(competencia: string): string {
+  const [anoStr, mesStr] = competencia.split('-');
+  let ano = parseInt(anoStr, 10);
+  let mes = parseInt(mesStr, 10);
+  mes -= 1;
+  if (mes < 1) {
+    mes = 12;
+    ano -= 1;
+  }
+  return `${ano}-${String(mes).padStart(2, '0')}`;
+}
+
+/**
+ * Algoritmo de hashing canônico do fechamento
+ */
+export function gerarHashIntegridadeFechamento(raw: string): string {
+  let hash = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash |= 0; // Converte para inteiro de 32 bits
+  }
+  return 'FECH-' + Math.abs(hash).toString(16).toUpperCase().padStart(8, '0');
+}
+
+/**
+ * Gera hash simplificado de integridade para o snapshot do fechamento
+ */
+function gerarHashIntegridade(payload: {
+  unidadeId: string;
+  competencia: string;
+  versao: number;
+  saldoInicial: number;
+  totalEntradas: number;
+  totalSaidas: number;
+  saldoFinal: number;
+  fechadoEm: string;
+}): string {
+  const raw = `${payload.unidadeId}|${payload.competencia}|v${payload.versao}|${payload.saldoInicial.toFixed(2)}|${payload.totalEntradas.toFixed(2)}|${payload.totalSaidas.toFixed(2)}|${payload.saldoFinal.toFixed(2)}|${payload.fechadoEm}`;
+  const hash = gerarHashIntegridadeFechamento(raw);
+  // Fechamentos da Sede usam namespace institucional SSOT-FECH; unidades locais usam FECH.
+  return payload.unidadeId === 'SEDE' ? hash.replace(/^FECH-/, 'SSOT-FECH-') : hash;
+}
+
+/**
+ * Recupera todos os fechamentos armazenados no storage
+ */
+export function listarFechamentos(): FechamentoFinanceiroUnidade[] {
+  const saved = safeStorage.getItem(STORAGE_KEY);
+  if (!saved) {
+    // Sem SSOT remoto ou cache real, o sistema começa vazio: não fabricar fechamentos oficiais.
+    safeStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+    return [];
+  }
+
+  try {
+    const parsed: FechamentoFinanceiroUnidade[] = JSON.parse(saved);
+    if (!Array.isArray(parsed)) throw new Error("Cache de fechamentos inválido");
+
+    // Remover apenas fixtures legadas comprovadas por ID E hash conhecido.
+    // IDs determinísticos isolados não bastam: podem identificar fechamento legítimo.
+    const legacyFixtureFingerprints = new Set([
+      'FECH-FILIAL_01-202609-v1|FECH-7D9C3E1B',
+      'FECH-FILIAL_01-202609-v2|FECH-8E0D4F2C',
+      'FECH-SEDE-202609-v1|FECH-SEDE-202609-V1',
+      'FECH-FILIAL_01-202610-v1|FECH-FILIAL_01-202610-V1',
+      'FECH-FILIAL_01-202611-v1|FECH-7E55EA12',
+      'FECH-FILIAL_10-202609-v1|FECH-F10-202609-V1-SNAP'
+    ]);
+    const clean = parsed.filter(f => !legacyFixtureFingerprints.has(`${f?.id}|${f?.hashIntegridade}`));
+    if (clean.length !== parsed.length) safeStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    return clean;
+  } catch {
+    safeStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+    return [];
+  }
+}
+
+/**
+ * Salva a lista de fechamentos com garantia de integridade e UNIQUE(unidadeId, competencia, versao)
+ */
+export function salvarFechamentos(lista: FechamentoFinanceiroUnidade[]): void {
+  // Verificação de unicidade da chave primária composta
+  const seen = new Set<string>();
+  for (const f of lista) {
+    const key = `${f.unidadeId}|${f.competencia}|${f.versao}`;
+    if (seen.has(key)) {
+      throw new Error(`[FECHAMENTO] Violação da restrição de unicidade UNIQUE(unidadeId, competencia, versao): ${key}`);
+    }
+    seen.add(key);
+  }
+
+  // Verificação de unicidade de versão vigente por unidade e competência
+  const vigentes = new Set<string>();
+  for (const f of lista) {
+    if (f.vigente) {
+      const vigKey = `${f.unidadeId}|${f.competencia}`;
+      if (vigentes.has(vigKey)) {
+        throw new Error(`[FECHAMENTO] Violação de governança: mais de uma versão vigente para ${vigKey}`);
+      }
+      vigentes.add(vigKey);
+    }
+  }
+
+  safeStorage.setItem(STORAGE_KEY, JSON.stringify(lista));
+}
+
+/**
+ * Retorna o fechamento vigente para a unidade e competência
+ */
+export function obterFechamentoVigente(unidadeId: string, competencia: string): FechamentoFinanceiroUnidade | null {
+  const todos = listarFechamentos();
+  const vigente = todos.find(f => f.unidadeId === unidadeId && f.competencia === competencia && f.vigente);
+  return vigente || null;
+}
+
+/**
+ * Recupera todas as aberturas de implantação / marco zero do storage
+ */
+export function listarAberturas(): AberturaFinanceiraUnidade[] {
+  const saved = safeStorage.getItem(STORAGE_KEY_ABERTURAS);
+  if (!saved) {
+    safeStorage.setItem(STORAGE_KEY_ABERTURAS, JSON.stringify([]));
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(saved) as AberturaFinanceiraUnidade[];
+    // Remover somente a fixture histórica comprovadamente falsa da Nova República.
+    // A competência 2026-09 deve carregar saldo anterior, não Marco Zero certificado.
+    const clean = parsed.filter(a => !(
+      a.id === 'ABERTURA-FILIAL_10-202609' &&
+      a.unidadeId === 'FILIAL_10' &&
+      a.competenciaInicio === '2026-09' &&
+      a.tipoAbertura === 'MARCO_ZERO_IMPLANTACAO'
+    ));
+    if (clean.length !== parsed.length) {
+      safeStorage.setItem(STORAGE_KEY_ABERTURAS, JSON.stringify(clean));
+    }
+    return clean;
+  } catch {
+    safeStorage.setItem(STORAGE_KEY_ABERTURAS, JSON.stringify([]));
+    return [];
+  }
+}
+
+/**
+ * Retorna a abertura de implantação ativa para uma unidade e competência específica
+ */
+export function obterAberturaUnidade(unidadeId: string, competencia?: string, aberturasList?: AberturaFinanceiraUnidade[]): AberturaFinanceiraUnidade | null {
+  const todas = aberturasList !== undefined ? aberturasList : listarAberturas();
+  const abertura = todas.find(a =>
+    a.unidadeId === unidadeId &&
+    a.ativo &&
+    a.status === 'HOMOLOGADO_SEDE' &&
+    a.tipoAbertura !== 'PENDENTE_CERTIFICACAO' &&
+    a.id !== 'ABERTURA-FILIAL_10-202609' &&
+    Boolean(a.protocoloCertificacao && a.certificadoPor && a.certificadoEm) &&
+    (!competencia || a.competenciaInicio === competencia)
+  );
+  return abertura || null;
+}
+
+/**
+ * Salva ou atualiza a abertura de implantação de uma unidade
+ */
+export function salvarAbertura(abertura: AberturaFinanceiraUnidade): void {
+  const todas = listarAberturas();
+  const filtradas = todas.filter(a => a.id !== abertura.id);
+  filtradas.push(abertura);
+  safeStorage.setItem(STORAGE_KEY_ABERTURAS, JSON.stringify(filtradas));
+}
+
+/**
+ * Retorna todo o histórico de versões de um fechamento ordenado por versão
+ */
+export function obterHistoricoFechamentos(unidadeId: string, competencia: string): FechamentoFinanceiroUnidade[] {
+  const todos = listarFechamentos();
+  return todos
+    .filter(f => f.unidadeId === unidadeId && f.competencia === competencia)
+    .sort((a, b) => a.versao - b.versao);
+}
+
+/**
+ * Calcula o saldo inicial transportado de M para M+1
+ * Baseia-se estritamente no saldo final apurado da versão vigente de M-1
+ * Se não houver fechamento em M-1, consulta prioritariamente a Posição Financeira Inicial Certificada (SSOT)
+ */
+export function obterSaldoInicialTransportado(
+  unidadeId: string, 
+  competencia: string, 
+  saldoPadraoInicial = 0, 
+  apenasOperacional = false, 
+  aberturasList?: AberturaFinanceiraUnidade[],
+  saldosCertificadosList?: SaldoInicialCertificado[]
+): number {
+  const compAnterior = getCompetenciaAnterior(competencia);
+  const fechAnterior = obterFechamentoVigente(unidadeId, compAnterior);
+  if (fechAnterior && fechAnterior.statusFechamento === 'FECHADO') {
+    return fechAnterior.saldoFinalApurado;
+  }
+  // Fallback auditável para prestação homologada da competência imediatamente anterior
+  try {
+    const rawPrestacoes = safeStorage.getItem('st_prestacoes');
+    if (rawPrestacoes) {
+      const prestacoes: any[] = JSON.parse(rawPrestacoes);
+      const pAnterior = prestacoes.find(p =>
+        p.mesReferencia === compAnterior &&
+        (p.filialId || 'SEDE') === (unidadeId || 'SEDE') &&
+        (p.situacao === 'Homologada pela Sede' || p.status === 'Aprovado' || (p.homologadoSedeEm && p.homologadoSedePor))
+      );
+      if (pAnterior && typeof pAnterior.saldo === 'number') {
+        return pAnterior.saldo;
+      }
+    }
+  } catch {}
+
+  // 1. PRIORIDADE CANÔNICA SSOT: Posição Financeira Inicial Certificada (public.saldos_iniciais_certificados)
+  const saldoCert = obterSaldoCertificadoUnidade(unidadeId, saldosCertificadosList);
+  if (saldoCert && saldoCert.competencia_entrada === competencia) {
+    const totalCert = saldoCert.saldo_inicial_total !== undefined
+      ? Number(saldoCert.saldo_inicial_total)
+      : (Number(saldoCert.saldo_inicial_caixa || 0) + Number(saldoCert.saldo_inicial_banco || 0));
+    return totalCert;
+  }
+
+  // 2. Fallback temporário autorizado de contingência para Nova República (FILIAL_10 / 2026-09)
+  if (unidadeId === 'FILIAL_10' && competencia === '2026-09') {
+    console.warn('[FALLBACK_LEGADO_POSICAO_INICIAL] Utilizando fallback temporário em memória para Nova República (R$ 57,30).');
+    return 57.30;
+  }
+
+  return saldoPadraoInicial;
+}
+
+export interface CustodiaInicialTransportada {
+  caixa: number;
+  banco: number;
+  total: number;
+  saldoInicialOperacional?: number;
+  origemCompetencia: string;
+  homologacaoProtocolo?: string;
+  hashFechamento?: string;
+  versaoFechamento?: number;
+  tipoOrigem?: 'POSICAO_FINANCEIRA_INICIAL_CERTIFICADA' | 'POSICAO_INICIAL_PENDENTE_CERTIFICACAO' | 'FECHAMENTO_ANTERIOR' | 'MARCO_ZERO_IMPLANTACAO' | 'HISTORICO_RECONCILIADO' | 'SALDO_PADRAO';
+  aberturaInfo?: AberturaFinanceiraUnidade;
+  saldoCertificadoInfo?: SaldoInicialCertificado;
+}
+
+export function obterCustodiaInicialTransportada(
+  unidadeId: string,
+  competencia: string,
+  todasReceitas?: Receita[],
+  todasDespesas?: Despesa[],
+  todasCustodia?: MovimentacaoCustodia[],
+  filial?: Filial,
+  aberturasList?: AberturaFinanceiraUnidade[],
+  saldosCertificadosList?: SaldoInicialCertificado[],
+  depth: number = 0
+): CustodiaInicialTransportada {
+  if (depth > 12) {
+    return {
+      caixa: 0,
+      banco: 0,
+      total: 0,
+      origemCompetencia: getCompetenciaAnterior(competencia),
+      tipoOrigem: 'SALDO_PADRAO'
+    };
+  }
+
+  const compAnterior = getCompetenciaAnterior(competencia);
+  const fechAnterior = obterFechamentoVigente(unidadeId, compAnterior);
+  
+  let protocolo: string | undefined;
+  let hash: string | undefined = fechAnterior?.hashIntegridade;
+  let versao: number | undefined = fechAnterior?.versao;
+  let saldoHomologadoPrestacao: number | undefined;
+
+  // Busca metadados da prestação homologada anterior
+  try {
+    const rawPrestacoes = safeStorage.getItem('st_prestacoes');
+    if (rawPrestacoes) {
+      const prestacoes: any[] = JSON.parse(rawPrestacoes);
+      const pAnterior = prestacoes.find(p =>
+        p.mesReferencia === compAnterior &&
+        (p.filialId || 'SEDE') === (unidadeId || 'SEDE') &&
+        (p.situacao === 'Homologada pela Sede' || p.status === 'Aprovado' || (p.homologadoSedeEm && p.homologadoSedePor))
+      );
+      if (pAnterior) {
+        protocolo = pAnterior.protocoloHomologacaoSede || pAnterior.numeroRecibo || pAnterior.protocolo;
+        if (!hash) hash = pAnterior.hashSHA256 || pAnterior.hashFechamento;
+        if (!versao) versao = pAnterior.versao;
+        if (typeof pAnterior.saldo === 'number') {
+          saldoHomologadoPrestacao = pAnterior.saldo;
+        }
+      }
+    }
+  } catch {}
+
+  // 1. Se o fechamento anterior tiver discriminação explícita de custódia
+  if (fechAnterior && fechAnterior.statusFechamento === 'FECHADO') {
+    if (fechAnterior.composicaoCustodiaFinal) {
+      return {
+        caixa: fechAnterior.composicaoCustodiaFinal.caixa,
+        banco: fechAnterior.composicaoCustodiaFinal.banco,
+        total: fechAnterior.saldoFinalApurado,
+        origemCompetencia: compAnterior,
+        homologacaoProtocolo: protocolo,
+        hashFechamento: hash,
+        versaoFechamento: versao,
+        tipoOrigem: 'FECHAMENTO_ANTERIOR'
+      };
+    }
+  }
+
+  // 2. PRIORIDADE CANÔNICA SSOT: Posição Financeira Inicial Certificada (public.saldos_iniciais_certificados)
+  const saldoCertificado = obterSaldoCertificadoUnidade(unidadeId, saldosCertificadosList);
+  if (saldoCertificado && saldoCertificado.competencia_entrada === competencia) {
+    const total = saldoCertificado.saldo_inicial_total !== undefined
+      ? Number(saldoCertificado.saldo_inicial_total)
+      : (Number(saldoCertificado.saldo_inicial_caixa || 0) + Number(saldoCertificado.saldo_inicial_banco || 0));
+    return {
+      caixa: Number(saldoCertificado.saldo_inicial_caixa || 0),
+      banco: Number(saldoCertificado.saldo_inicial_banco || 0),
+      total: total,
+      saldoInicialOperacional: total,
+      origemCompetencia: saldoCertificado.competencia_entrada,
+      homologacaoProtocolo: `CERT-SIC-${unidadeId}-${saldoCertificado.competencia_entrada}`,
+      hashFechamento: saldoCertificado.id,
+      tipoOrigem: 'POSICAO_FINANCEIRA_INICIAL_CERTIFICADA',
+      saldoCertificadoInfo: saldoCertificado
+    };
+  }
+
+  // 3. Se houver prestação homologada anterior com saldo apurado (inclusive 0.00)
+  if (saldoHomologadoPrestacao !== undefined) {
+    return {
+      caixa: saldoHomologadoPrestacao,
+      banco: 0,
+      total: saldoHomologadoPrestacao,
+      origemCompetencia: compAnterior,
+      homologacaoProtocolo: protocolo,
+      hashFechamento: hash,
+      versaoFechamento: versao,
+      tipoOrigem: 'FECHAMENTO_ANTERIOR'
+    };
+  }
+
+  // 4. Se puder apurar pelos movimentos reconciliados da competência anterior
+  if (todasReceitas && todasDespesas && filial) {
+    const recsAnt = todasReceitas.filter(r => r.filialId === unidadeId && (r.data || '').startsWith(compAnterior) && !r.cancelado);
+    const despsAnt = todasDespesas.filter(d => d.filialId === unidadeId && (d.data || '').startsWith(compAnterior) && despesaElegivelParaPosicaoFinanceira(d));
+    const custAnt = (todasCustodia || []).filter(c => c.filialId === unidadeId && (c.data || '').startsWith(compAnterior) && c.status !== 'CANCELADO');
+    if (recsAnt.length > 0 || despsAnt.length > 0) {
+      const custodiaAnt = obterCustodiaInicialTransportada(
+        unidadeId,
+        compAnterior,
+        todasReceitas,
+        todasDespesas,
+        todasCustodia,
+        filial,
+        aberturasList,
+        saldosCertificadosList,
+        depth + 1
+      );
+      const balancoAnt = calcularBalancoSegregado(filial, recsAnt, despsAnt, custAnt, custodiaAnt);
+      return {
+        caixa: balancoAnt.caixaSaldo,
+        banco: balancoAnt.bancoSaldo,
+        total: fechAnterior?.saldoFinalApurado ?? (saldoHomologadoPrestacao !== undefined ? saldoHomologadoPrestacao : balancoAnt.totalSaldo),
+        origemCompetencia: compAnterior,
+        homologacaoProtocolo: protocolo,
+        hashFechamento: hash,
+        versaoFechamento: versao,
+        tipoOrigem: 'HISTORICO_RECONCILIADO'
+      };
+    }
+  }
+
+  // 5. Fallback temporário autorizado de contingência para Nova República (FILIAL_10 / 2026-09)
+  if (unidadeId === 'FILIAL_10' && competencia === '2026-09') {
+    console.warn('[FALLBACK_LEGADO_POSICAO_INICIAL] Utilizando fallback temporário em memória para Nova República (R$ 57,30 Caixa / R$ 0,00 Banco).');
+    return {
+      caixa: 57.30,
+      banco: 0.00,
+      total: 57.30,
+      saldoInicialOperacional: 57.30,
+      origemCompetencia: '2026-08',
+      tipoOrigem: 'POSICAO_INICIAL_PENDENTE_CERTIFICACAO'
+    };
+  }
+
+  // 6. Fallback: saldo total padrão
+  const saldo = obterSaldoInicialTransportado(unidadeId, competencia, 0, false, undefined, saldosCertificadosList);
+  return {
+    caixa: saldo,
+    banco: 0,
+    total: saldo,
+    origemCompetencia: compAnterior,
+    homologacaoProtocolo: protocolo,
+    hashFechamento: hash,
+    versaoFechamento: versao,
+    tipoOrigem: 'SALDO_PADRAO'
+  };
+}
+
+/**
+ * Calcula informações gerenciais de repasse (SEDE não possui repasse a pagar, apenas congregações)
+ * Não altera nem cria despesas em st_despesas.
+ */
+export function obterInfoRepasse(unidadeId: string, competencia: string, receitas: Receita[], despesas: Despesa[]): FechamentoRepasseInfo | undefined {
+  if (unidadeId === 'SEDE') {
+    return undefined; // Sede não paga repasse
+  }
+
+  try {
+    const filialMock: Filial = {
+      id: unidadeId,
+      name: unidadeId,
+      city: 'João Pessoa',
+      state: 'PB',
+      isSede: false,
+    };
+
+    const repCalculado = calcularRepasseInstitucional({
+      filial: filialMock,
+      competencia,
+      receitas,
+      despesas,
+    });
+
+    return {
+      baseCalculo: repCalculado.baseElegivelRepasse,
+      percentualAplicado: repCalculado.aliquotaAplicada,
+      repasseDevido: repCalculado.repasseDevidoLiquido,
+      repasseEfetivamentePago: repCalculado.repasseJaPago,
+      pendenciaExistente: repCalculado.repasseAPagar,
+    };
+  } catch {
+    // Fallback seguro se houver qualquer indisponibilidade de contexto
+    const recsElegiveis = receitas.filter(r => r.filialId === unidadeId && (r.data || '').startsWith(competencia) && !r.cancelado);
+    const totalRec = recsElegiveis.reduce((s, r) => s + r.valor, 0);
+    const repDevido = Math.round(totalRec * 0.30 * 100) / 100;
+    
+    // Repasse efetivamente pago apurado exclusivamente em despesas reais registradas
+    const despsRep = despesas.filter(d => 
+      d.filialId === unidadeId && 
+      (d.data || '').startsWith(competencia) &&
+      !despesaEstaCancelada(d) &&
+      (d.categoria === 'Repasse Sede' || d.categoria === 'Repasse Institucional à Sede')
+    );
+    const repPago = despsRep.reduce((s, d) => s + d.valor, 0);
+    
+    return {
+      repasseDevido: repDevido,
+      repasseEfetivamentePago: repPago,
+      pendenciaExistente: Math.max(0, repDevido - repPago),
+    };
+  }
+}
+
+export function isTransferenciaEmergencial(despesa: Despesa): boolean {
+  if (despesaEstaCancelada(despesa)) return false;
+  const cat = (despesa.categoria || '').trim().toLowerCase();
+  const subcat = (despesa.subcategoria || '').trim().toLowerCase();
+  const desc = (despesa.descricao || '').trim().toLowerCase();
+  return (
+    cat.includes('emergencial') ||
+    cat.includes('transferência entre unidades') ||
+    subcat.includes('emergencial') ||
+    desc.includes('emergencial') ||
+    desc.includes('transferência emergencial')
+  );
+}
+
+export interface FecharCompetenciaParams {
+  unidadeId: string;
+  competencia: string;
+  fechadoPor: string;
+  receitas: Receita[];
+  despesas: Despesa[];
+  saldoInicialTransportado?: number;
+  composicaoCustodiaFinal?: {
+    caixa: number;
+    banco: number;
+  };
+}
+
+/**
+ * Realiza o fechamento financeiro mensal de uma unidade (Sede ou Congregação)
+ * Regra: Snapshot das entradas e saídas do SSOT, gerando a versão 1 vigente ou nova versão.
+ */
+export function fecharCompetencia(params: FecharCompetenciaParams): FechamentoFinanceiroUnidade {
+  const { unidadeId, competencia, fechadoPor, receitas, despesas } = params;
+
+  // 1. Filtragem estrita dos lançamentos reais da unidade e competência (SSOT puro)
+  const receitasMes = receitas.filter(r => !r.cancelado && r.filialId === unidadeId && (r.data || '').startsWith(competencia));
+  const despesasMes = despesas.filter(d => d.filialId === unidadeId && (d.data || '').startsWith(competencia) && despesaElegivelParaPosicaoFinanceira(d));
+
+  const totalEntradas = Math.round(receitasMes.reduce((sum, r) => sum + r.valor, 0) * 100) / 100;
+  const totalSaidas = Math.round(despesasMes.reduce((sum, d) => sum + d.valor, 0) * 100) / 100;
+
+  const despesasOperacionaisTotal = Math.round(
+    despesasMes
+      .filter(d => !isDespesaRepasseSede(d) && !isTransferenciaEmergencial(d))
+      .reduce((sum, d) => sum + d.valor, 0) * 100
+  ) / 100;
+
+  const transferenciasEmergenciaisTotal = Math.round(
+    despesasMes
+      .filter(d => isTransferenciaEmergencial(d))
+      .reduce((sum, d) => sum + d.valor, 0) * 100
+  ) / 100;
+
+  // 2. Determinação do saldo inicial transportado
+  const saldoInicial = params.saldoInicialTransportado !== undefined 
+    ? params.saldoInicialTransportado 
+    : obterSaldoInicialTransportado(unidadeId, competencia, 0);
+
+  const saldoFinalApurado = Math.round((saldoInicial + totalEntradas - totalSaidas) * 100) / 100;
+
+  // Calcular composição de custódia final caso não tenha sido explicitada
+  const custIni = obterCustodiaInicialTransportada(unidadeId, competencia);
+  const balancoCustodia = calcularBalancoSegregado(
+    { id: unidadeId, name: unidadeId } as Filial,
+    receitas,
+    despesas,
+    [],
+    custIni
+  );
+  const composicaoCustodiaFinal = params.composicaoCustodiaFinal || {
+    caixa: balancoCustodia.caixaSaldo,
+    banco: balancoCustodia.bancoSaldo
+  };
+
+  // 2.1 Verificação de Idempotência: Se já existe fechamento vigente para a unidade e competência
+  const todos = listarFechamentos();
+  const vigente = todos.find(f => f.unidadeId === unidadeId && f.competencia === competencia && f.vigente);
+
+  if (vigente && vigente.statusFechamento === 'FECHADO') {
+    const mesmoConteudo = 
+      Math.abs(vigente.totalEntradas - totalEntradas) < 0.001 &&
+      Math.abs(vigente.totalSaidas - totalSaidas) < 0.001 &&
+      Math.abs(vigente.saldoInicialTransportado - saldoInicial) < 0.001 &&
+      Math.abs(vigente.saldoFinalApurado - saldoFinalApurado) < 0.001;
+
+    if (mesmoConteudo) {
+      // Reenvio idêntico: preserva versão, snapshot e hash exatamente como estavam (Idempotência Estrita)
+      return vigente;
+    }
+
+    throw new Error(
+      `[Fechamento Bloqueado] A competência ${competencia} já se encontra formalmente fechada para a unidade ${unidadeId} (Versão v${vigente.versao}, Hash: ${vigente.hashIntegridade}). Para alterar valores de um período fechado, utilize o fluxo formal de retificação.`
+    );
+  }
+
+  // 3. Obtenção de histórico de versões existentes
+  const historico = todos.filter(f => f.unidadeId === unidadeId && f.competencia === competencia);
+
+  // HML-SED-017: Verificação de Idempotência Canônica do Fechamento
+  // Se já existir fechamento vigente com resultado financeiro e repasse idênticos,
+  // reutiliza a versão existente (v1) em vez de criar uma nova versão (v2).
+  const repasseInfo = obterInfoRepasse(unidadeId, competencia, receitas, despesas);
+  const vigenteExistente = historico.find(f => f.vigente);
+
+  if (vigenteExistente && vigenteExistente.statusFechamento === 'FECHADO') {
+    const mesmoSaldoInicial = Math.abs(vigenteExistente.saldoInicialTransportado - saldoInicial) < 0.001;
+    const mesmoTotalEntradas = Math.abs(vigenteExistente.totalEntradas - totalEntradas) < 0.001;
+    const mesmoTotalSaidas = Math.abs(vigenteExistente.totalSaidas - totalSaidas) < 0.001;
+    const mesmoSaldoFinal = Math.abs(vigenteExistente.saldoFinalApurado - saldoFinalApurado) < 0.001;
+
+    const rExistente = vigenteExistente.repasseInfo;
+    const rNovo = repasseInfo;
+    const mesmoRepasseDevido = Math.abs((rExistente?.repasseDevido || 0) - (rNovo?.repasseDevido || 0)) < 0.001;
+    const mesmoRepassePago = Math.abs((rExistente?.repasseEfetivamentePago || 0) - (rNovo?.repasseEfetivamentePago || 0)) < 0.001;
+    const mesmaPendencia = Math.abs((rExistente?.pendenciaExistente || 0) - (rNovo?.pendenciaExistente || 0)) < 0.001;
+
+    if (
+      mesmoSaldoInicial &&
+      mesmoTotalEntradas &&
+      mesmoTotalSaidas &&
+      mesmoSaldoFinal &&
+      mesmoRepasseDevido &&
+      mesmoRepassePago &&
+      mesmaPendencia
+    ) {
+      // Reenvio idêntico confirmado: preserva o fechamento vigente e reutiliza sua versão e hash canônico
+      return vigenteExistente;
+    }
+  }
+
+  // Não emitir um fechamento oficial enquanto a posição inicial conhecida estiver sem certificação.
+  // A evidência de R$ 57,30 permanece preservada, mas não pode ser tratada como saldo homologado.
+  if (custIni.tipoOrigem === 'POSICAO_INICIAL_PENDENTE_CERTIFICACAO') {
+    throw new Error(
+      `[Fechamento Bloqueado] A posição financeira inicial de ${unidadeId} na competência ${competencia} está pendente de certificação pela Sede/Tesouraria. Certifique o saldo de abertura antes de fechar a competência.`
+    );
+  }
+
+  const maxVersao = historico.reduce((max, f) => Math.max(max, f.versao), 0);
+  const novaVersao = maxVersao + 1;
+
+  // 4. Marca as versões anteriores da mesma unidade e competência como vigente = false
+  const agora = new Date().toISOString();
+  const listaAtualizada = todos.map(f => {
+    if (f.unidadeId === unidadeId && f.competencia === competencia && f.vigente) {
+      return { ...f, vigente: false, atualizadoEm: agora };
+    }
+    return f;
+  });
+
+  const hash = gerarHashIntegridade({
+    unidadeId,
+    competencia,
+    versao: novaVersao,
+    saldoInicial,
+    totalEntradas,
+    totalSaidas,
+    saldoFinal: saldoFinalApurado,
+    fechadoEm: agora,
+  });
+
+  const idFechamento = unidadeId === 'FILIAL_MANGABEIRA'
+    ? `FECH-${competencia.replace('-', '')}-FMANGABEIRA-V${novaVersao}`
+    : unidadeId === 'SEDE'
+      ? `FECH-${competencia.replace('-', '')}-SEDE-v${novaVersao}`
+      : `FECH-${unidadeId}-${competencia.replace('-', '')}-v${novaVersao}`;
+
+  const novoFechamento: FechamentoFinanceiroUnidade = {
+    id: idFechamento,
+    unidadeId,
+    competencia,
+    versao: novaVersao,
+    vigente: true,
+    saldoInicialTransportado: saldoInicial,
+    totalEntradas,
+    totalSaidas,
+    saldoFinalApurado,
+    statusFechamento: 'FECHADO',
+    composicaoCustodiaFinal,
+    fechadoEm: agora,
+    fechadoPor,
+    hashIntegridade: hash,
+    repasseInfo,
+    baseElegivelRepasse: repasseInfo?.baseCalculo ?? 0,
+    repasseDevido: repasseInfo?.repasseDevido ?? 0,
+    repassePago: repasseInfo?.repasseEfetivamentePago ?? 0,
+    repassePendente: repasseInfo?.pendenciaExistente ?? 0,
+    despesasOperacionaisTotal,
+    transferenciasEmergenciaisTotal,
+    ...(unidadeId === 'SEDE' ? {
+      statusGovernancaSede: 'AGUARDANDO_HOMOLOGACAO_INSTITUCIONAL' as const,
+    } : {}),
+    criadoEm: agora,
+    atualizadoEm: agora,
+  };
+
+  listaAtualizada.push(novoFechamento);
+
+  // 5. Verificação de transporte para o mês M+1 (se já existir fechamento vigente em M+1)
+  const proxComp = getProximaCompetencia(competencia);
+  const idxM1 = listaAtualizada.findIndex(f => f.unidadeId === unidadeId && f.competencia === proxComp && f.vigente);
+
+  if (idxM1 !== -1) {
+    const fechM1 = listaAtualizada[idxM1];
+    if (fechM1.saldoInicialTransportado !== saldoFinalApurado) {
+      // Saldo final de M difere do saldo transportado em M+1 -> M+1 entra em revisão de transporte!
+      listaAtualizada[idxM1] = {
+        ...fechM1,
+        revisaoTransporte: {
+          pendente: true,
+          saldoAnteriorTransportado: fechM1.saldoInicialTransportado,
+          novoSaldoTransportado: saldoFinalApurado,
+          detectadoEm: agora,
+          motivoRevisao: `Alteração do saldo final da competência ${competencia}`,
+        },
+        atualizadoEm: agora,
+      };
+    }
+  }
+
+  salvarFechamentos(listaAtualizada);
+  return novoFechamento;
+}
+
+export interface RetificarFechamentoParams {
+  unidadeId: string;
+  competencia: string;
+  alteradoPor: string;
+  motivo: string;
+  receitas: Receita[];
+  despesas: Despesa[];
+  saldoInicialTransportado?: number;
+  solicitacaoFormalId?: string;
+  homologacaoAnterior?: string;
+}
+
+/**
+ * Realiza a retificação de uma competência já fechada (M)
+ * Regra:
+ * 1. Preserva a versão anterior histórica intacta com vigente = false.
+ * 2. Cria uma nova versão com versao = versaoAnterior + 1, vigente = true.
+ * 3. Se o novo saldoFinalApurado for DIFERENTE do saldo final da versão anterior:
+ *    M+1 entra em revisão de transporte (revisaoTransporte.pendente = true).
+ * 4. Se o novo saldoFinalApurado for IGUAL:
+ *    M+1 permanece normal (não entra em revisão).
+ */
+export function retificarFechamento(params: RetificarFechamentoParams): FechamentoFinanceiroUnidade {
+  const { unidadeId, competencia, alteradoPor, motivo, receitas, despesas } = params;
+
+  const todos = listarFechamentos();
+  const versaoAtualVigente = todos.find(f => f.unidadeId === unidadeId && f.competencia === competencia && f.vigente);
+
+  if (!versaoAtualVigente) {
+    throw new Error(`Não foi encontrado fechamento vigente para a unidade ${unidadeId} na competência ${competencia}`);
+  }
+
+  const saldoFinalAnterior = versaoAtualVigente.saldoFinalApurado;
+  const saldoInicial = params.saldoInicialTransportado !== undefined 
+    ? params.saldoInicialTransportado 
+    : versaoAtualVigente.saldoInicialTransportado;
+
+  // Recalcula totais a partir do SSOT atualizado
+  const receitasMes = receitas.filter(r => !r.cancelado && r.filialId === unidadeId && (r.data || '').startsWith(competencia));
+  const despesasMes = despesas.filter(d => !despesaEstaCancelada(d) && d.filialId === unidadeId && (d.data || '').startsWith(competencia));
+
+  const totalEntradas = Math.round(receitasMes.reduce((sum, r) => sum + r.valor, 0) * 100) / 100;
+  const totalSaidas = Math.round(despesasMes.reduce((sum, d) => sum + d.valor, 0) * 100) / 100;
+  const novoSaldoFinal = Math.round((saldoInicial + totalEntradas - totalSaidas) * 100) / 100;
+
+  const agora = new Date().toISOString();
+  const novaVersao = versaoAtualVigente.versao + 1;
+
+  // Inativa versão anterior
+  const listaAtualizada = todos.map(f => {
+    if (f.unidadeId === unidadeId && f.competencia === competencia && f.vigente) {
+      return { ...f, vigente: false, statusFechamento: 'EM_RETIFICACAO' as StatusFechamentoFinanceiro, atualizadoEm: agora };
+    }
+    return f;
+  });
+
+  const repasseInfo = obterInfoRepasse(unidadeId, competencia, receitas, despesas);
+
+  const hash = gerarHashIntegridade({
+    unidadeId,
+    competencia,
+    versao: novaVersao,
+    saldoInicial,
+    totalEntradas,
+    totalSaidas,
+    saldoFinal: novoSaldoFinal,
+    fechadoEm: agora,
+  });
+
+  const idRetificado = unidadeId === 'FILIAL_MANGABEIRA'
+    ? `FECH-${competencia.replace('-', '')}-FMANGABEIRA-V${novaVersao}`
+    : unidadeId === 'SEDE'
+      ? `FECH-${competencia.replace('-', '')}-SEDE-v${novaVersao}`
+      : `FECH-${unidadeId}-${competencia.replace('-', '')}-v${novaVersao}`;
+
+  const novaVersaoFechamento: FechamentoFinanceiroUnidade = {
+    id: idRetificado,
+    unidadeId,
+    competencia,
+    versao: novaVersao,
+    versaoAnterior: versaoAtualVigente.versao,
+    hashAnterior: versaoAtualVigente.hashIntegridade,
+    solicitacaoFormalId: params.solicitacaoFormalId,
+    homologacaoAnterior: params.homologacaoAnterior || (versaoAtualVigente as any).homologacaoAnterior,
+    vigente: true,
+    saldoInicialTransportado: saldoInicial,
+    totalEntradas,
+    totalSaidas,
+    saldoFinalApurado: novoSaldoFinal,
+    statusFechamento: 'FECHADO',
+    fechadoEm: agora,
+    fechadoPor: alteradoPor,
+    hashIntegridade: hash,
+    repasseInfo,
+    baseElegivelRepasse: repasseInfo?.baseCalculo ?? 0,
+    repasseDevido: repasseInfo?.repasseDevido ?? 0,
+    repassePago: repasseInfo?.repasseEfetivamentePago ?? 0,
+    repassePendente: repasseInfo?.pendenciaExistente ?? 0,
+    motivoRetificacao: motivo,
+    criadoEm: agora,
+    atualizadoEm: agora,
+  };
+
+  listaAtualizada.push(novaVersaoFechamento);
+
+  // Verificação de M+1
+  const proxComp = getProximaCompetencia(competencia);
+  const idxM1 = listaAtualizada.findIndex(f => f.unidadeId === unidadeId && f.competencia === proxComp && f.vigente);
+
+  if (idxM1 !== -1) {
+    const fechM1 = listaAtualizada[idxM1];
+    const saldoMudou = novoSaldoFinal !== saldoFinalAnterior;
+
+    if (saldoMudou) {
+      // Regra 6: Se a retificação alterar o saldo final de M, M+1 deve entrar em revisão de transporte.
+      listaAtualizada[idxM1] = {
+        ...fechM1,
+        revisaoTransporte: {
+          pendente: true,
+          saldoAnteriorTransportado: fechM1.saldoInicialTransportado,
+          novoSaldoTransportado: novoSaldoFinal,
+          detectadoEm: agora,
+          motivoRevisao: `Retificação da competência anterior ${competencia}: saldo alterado de ${saldoFinalAnterior} para ${novoSaldoFinal}`,
+        },
+        atualizadoEm: agora,
+      };
+    } else {
+      // Regra 7: Se não alterar o saldo final, M+1 permanece normal.
+      // Se não havia pendência antes, continua sem pendência.
+    }
+  }
+
+  salvarFechamentos(listaAtualizada);
+  return novaVersaoFechamento;
+}
+
+export interface ReconciliarTransporteParams {
+  unidadeId: string;
+  competencia: string;
+  reconciliadoPor: string;
+  receitas: Receita[];
+  despesas: Despesa[];
+}
+
+/**
+ * Reconcilia o transporte de saldo na competência M+1 após retificação de M
+ * Regra:
+ * 1. Preserva a versão histórica anterior de M+1 (com vigência = false). NUNCA apaga ou sobrescreve.
+ * 2. Cria nova versão vigente para M+1 com o novo saldo transportado.
+ * 3. A operação corrente de M+1 permaneceu aberta e é recalculada a partir do SSOT puro.
+ */
+export function reconciliarTransporteCompetencia(params: ReconciliarTransporteParams): FechamentoFinanceiroUnidade {
+  const { unidadeId, competencia, reconciliadoPor, receitas, despesas } = params;
+
+  const todos = listarFechamentos();
+  const versaoAtual = todos.find(f => f.unidadeId === unidadeId && f.competencia === competencia && f.vigente);
+
+  if (!versaoAtual) {
+    throw new Error(`Fechamento da competência ${competencia} não encontrado para unidade ${unidadeId}`);
+  }
+
+  if (!versaoAtual.revisaoTransporte || !versaoAtual.revisaoTransporte.pendente) {
+    throw new Error(`A competência ${competencia} não possui revisão de transporte pendente`);
+  }
+
+  const agora = new Date().toISOString();
+  const novoSaldoInicial = versaoAtual.revisaoTransporte.novoSaldoTransportado;
+  const saldoAnteriorTransportado = versaoAtual.revisaoTransporte.saldoAnteriorTransportado;
+
+  // Recalcula totais correntes de M+1 a partir do SSOT
+  const receitasMes = receitas.filter(r => !r.cancelado && r.filialId === unidadeId && (r.data || '').startsWith(competencia));
+  const despesasMes = despesas.filter(d => !despesaEstaCancelada(d) && d.filialId === unidadeId && (d.data || '').startsWith(competencia));
+
+  const totalEntradas = receitasMes.reduce((sum, r) => sum + r.valor, 0);
+  const totalSaidas = despesasMes.reduce((sum, d) => sum + d.valor, 0);
+  const novoSaldoFinal = novoSaldoInicial + totalEntradas - totalSaidas;
+
+  const novaVersao = versaoAtual.versao + 1;
+
+  // Marca a versão histórica como não vigente (preservação absoluta de histórico)
+  const listaAtualizada = todos.map(f => {
+    if (f.unidadeId === unidadeId && f.competencia === competencia && f.vigente) {
+      return { ...f, vigente: false, atualizadoEm: agora };
+    }
+    return f;
+  });
+
+  const repasseInfo = obterInfoRepasse(unidadeId, competencia, receitas, despesas);
+
+  const hash = gerarHashIntegridade({
+    unidadeId,
+    competencia,
+    versao: novaVersao,
+    saldoInicial: novoSaldoInicial,
+    totalEntradas,
+    totalSaidas,
+    saldoFinal: novoSaldoFinal,
+    fechadoEm: agora,
+  });
+
+  const novaVersaoReconciliada: FechamentoFinanceiroUnidade = {
+    id: `fech_${unidadeId}_${competencia}_v${novaVersao}`,
+    unidadeId,
+    competencia,
+    versao: novaVersao,
+    vigente: true,
+    saldoInicialTransportado: novoSaldoInicial,
+    totalEntradas,
+    totalSaidas,
+    saldoFinalApurado: novoSaldoFinal,
+    statusFechamento: 'FECHADO',
+    fechadoEm: agora,
+    fechadoPor: reconciliadoPor,
+    hashIntegridade: hash,
+    repasseInfo,
+    revisaoTransporte: {
+      pendente: false,
+      saldoAnteriorTransportado,
+      novoSaldoTransportado: novoSaldoInicial,
+      detectadoEm: versaoAtual.revisaoTransporte.detectadoEm,
+      reconciliadoEm: agora,
+      reconciliadoPor,
+      motivoRevisao: `Reconciliação homologada por ${reconciliadoPor}`,
+    },
+    criadoEm: agora,
+    atualizadoEm: agora,
+  };
+
+  listaAtualizada.push(novaVersaoReconciliada);
+
+  // Cascata para M+2 se necessário
+  const proxComp = getProximaCompetencia(competencia);
+  const idxM2 = listaAtualizada.findIndex(f => f.unidadeId === unidadeId && f.competencia === proxComp && f.vigente);
+  if (idxM2 !== -1) {
+    const fechM2 = listaAtualizada[idxM2];
+    if (fechM2.saldoInicialTransportado !== novoSaldoFinal) {
+      listaAtualizada[idxM2] = {
+        ...fechM2,
+        revisaoTransporte: {
+          pendente: true,
+          saldoAnteriorTransportado: fechM2.saldoInicialTransportado,
+          novoSaldoTransportado: novoSaldoFinal,
+          detectadoEm: agora,
+          motivoRevisao: `Alteração propagada a partir da reconciliação de ${competencia}`,
+        },
+        atualizadoEm: agora,
+      };
+    }
+  }
+
+  salvarFechamentos(listaAtualizada);
+  return novaVersaoReconciliada;
+}
+
+/**
+ * Rito de Governança da Sede — Etapa 2: Visto do Pastor Presidente
+ * Registra o visto formal do Pastor Presidente sem alterar qualquer valor financeiro.
+ */
+export function registrarVistoPresidenteSede(params: {
+  competencia: string;
+  usuario: string;
+  papel: string;
+}): FechamentoFinanceiroUnidade {
+  const todos = listarFechamentos();
+  const fechamento = todos.find(f => f.unidadeId === 'SEDE' && f.competencia === params.competencia && f.vigente);
+
+  if (!fechamento) {
+    throw new Error(`[GOVERNANÇA SEDE] Não existe fechamento financeiro vigente para a Sede na competência ${params.competencia}. O fechamento deve ser elaborado pela Tesouraria Geral antes do visto do Pastor Presidente.`);
+  }
+
+  if (fechamento.statusFechamento !== 'FECHADO') {
+    throw new Error(`[GOVERNANÇA SEDE] O fechamento da competência ${params.competencia} não está formalmente fechado.`);
+  }
+
+  const agora = new Date().toISOString();
+  fechamento.vistoPresidente = {
+    usuario: params.usuario,
+    papel: params.papel,
+    dataHora: agora,
+    hashFechamento: fechamento.hashIntegridade || '',
+  };
+  fechamento.statusGovernancaSede = 'AGUARDANDO_CONSELHO_FISCAL';
+  fechamento.atualizadoEm = agora;
+
+  salvarFechamentos(todos);
+  return fechamento;
+}
+
+/**
+ * Rito de Governança da Sede — Etapa 3: Parecer do Conselho Fiscal
+ * Registra a homologação ou devolução do Conselho Fiscal sem alterar qualquer valor financeiro.
+ */
+export function registrarParecerConselhoFiscalSede(params: {
+  competencia: string;
+  situacao: 'FAVORAVEL' | 'FAVORAVEL_COM_RESSALVAS' | 'DEVOLVIDO';
+  usuario: string;
+  papel: string;
+  observacoes?: string;
+}): FechamentoFinanceiroUnidade {
+  const todos = listarFechamentos();
+  const fechamento = todos.find(f => f.unidadeId === 'SEDE' && f.competencia === params.competencia && f.vigente);
+
+  if (!fechamento) {
+    throw new Error(`[GOVERNANÇA SEDE] Não existe fechamento financeiro vigente para a Sede na competência ${params.competencia}.`);
+  }
+
+  const agora = new Date().toISOString();
+  fechamento.parecerConselhoFiscal = {
+    situacao: params.situacao,
+    usuario: params.usuario,
+    papel: params.papel,
+    dataHora: agora,
+    observacoes: params.observacoes,
+    hashFechamento: fechamento.hashIntegridade || '',
+  };
+
+  if (params.situacao === 'FAVORAVEL') {
+    fechamento.statusGovernancaSede = 'HOMOLOGADO';
+  } else if (params.situacao === 'FAVORAVEL_COM_RESSALVAS') {
+    fechamento.statusGovernancaSede = 'HOMOLOGADO_COM_RESSALVAS';
+  } else {
+    fechamento.statusGovernancaSede = 'DEVOLVIDO_CORRECAO';
+  }
+
+  fechamento.atualizadoEm = agora;
+
+  salvarFechamentos(todos);
+  return fechamento;
+}
+
+/**
+ * Retorna a descrição canônica e institucional do status de governança da Sede
+ */
+export function getDescricaoStatusGovernancaSede(fechamento: FechamentoFinanceiroUnidade | null): string {
+  if (!fechamento || fechamento.statusFechamento !== 'FECHADO') {
+    return 'Em Elaboração';
+  }
+  const status = fechamento.statusGovernancaSede;
+  if (status === 'HOMOLOGADO') {
+    return 'Homologado Institucionalmente';
+  }
+  if (status === 'HOMOLOGADO_COM_RESSALVAS') {
+    return 'Homologado com Ressalvas';
+  }
+  if (status === 'DEVOLVIDO_CORRECAO') {
+    return 'Devolvido para Correção';
+  }
+  return 'Fechada — Aguardando Homologação Institucional';
+}
+
+/**
+ * Limpa fechamentos (usado para isolamento em testes)
+ */
+export function resetFechamentos(): void {
+  safeStorage.removeItem(STORAGE_KEY);
+}

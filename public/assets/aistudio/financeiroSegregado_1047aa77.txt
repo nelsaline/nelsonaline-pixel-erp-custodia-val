@@ -1,0 +1,510 @@
+import { 
+  MeioFinanceiro, 
+  Receita, 
+  Despesa, 
+  StatusContaBancariaFilial, 
+  Filial, 
+  FormaPagamento,
+  ComposicaoCustodia,
+  MovimentacaoCustodia
+} from '../types';
+
+
+type ResultadoComposicaoCustodia = {
+  status: 'AUSENTE' | 'VALIDA' | 'INVALIDA';
+  dinheiro: number;
+  pix: number;
+  outros: number;
+};
+
+/** Valida a composição em centavos antes de distribuir qualquer valor entre caixa e banco. */
+function isFormaMista(forma?: string, meio?: MeioFinanceiro): boolean {
+  const f = (forma || '').toLocaleLowerCase('pt-BR').trim();
+  return f.includes('+') || f.includes('misto') || meio === 'MISTO';
+}
+
+/** Em receita/despesa mista, dinheiro e PIX precisam estar explicitamente informados. */
+function composicaoMistaCompleta(
+  forma?: string,
+  meio?: MeioFinanceiro,
+  composicao?: ComposicaoCustodia
+): boolean {
+  if (!isFormaMista(forma, meio)) return true;
+  if (
+    composicao === undefined ||
+    composicao.valorDinheiro === undefined || composicao.valorDinheiro === null ||
+    composicao.valorPix === undefined || composicao.valorPix === null
+  ) return false;
+
+  const dinheiro = Number(composicao.valorDinheiro);
+  const pix = Number(composicao.valorPix);
+  // "Misto" exige duas parcelas positivas; se uma parcela for zero, o meio não é misto.
+  return Number.isFinite(dinheiro) && Number.isFinite(pix) && dinheiro > 0 && pix > 0;
+}
+
+function validarComposicaoCustodia(total: number, composicao?: ComposicaoCustodia): ResultadoComposicaoCustodia {
+  if (!composicao) return { status: 'AUSENTE', dinheiro: 0, pix: 0, outros: 0 };
+  const raw: unknown[] = [composicao.valorDinheiro, composicao.valorPix, composicao.valorOutros];
+  if (raw.every(v => v === undefined || v === null || v === '')) {
+    return { status: 'AUSENTE', dinheiro: 0, pix: 0, outros: 0 };
+  }
+  const [dinheiro, pix, outros] = raw.map(v => v === undefined || v === null || v === '' ? 0 : Number(v));
+  const somaCentavos = Math.round((dinheiro + pix + outros) * 100);
+  const totalCentavos = Math.round(Number(total) * 100);
+  const valido = [dinheiro, pix, outros].every(v => Number.isFinite(v) && v >= 0) &&
+    Number.isFinite(total) && total >= 0 && somaCentavos === totalCentavos;
+  return { status: valido ? 'VALIDA' : 'INVALIDA', dinheiro, pix, outros };
+}
+
+/**
+ * Sugere o meio financeiro ideal a partir da forma de pagamento selecionada.
+ */
+export function sugerirMeioFinanceiro(forma: string): MeioFinanceiro {
+  const f = (forma || '').toLowerCase().trim();
+  if (f.includes('+') || f.includes('misto')) {
+    return 'MISTO';
+  }
+  if (f.includes('pix') || f.includes('transferência') || f.includes('transferencia') || f.includes('ted') || f.includes('doc') || f.includes('cartão') || f.includes('cartao') || f.includes('boleto') || f.includes('débito') || f.includes('debito') || f.includes('banc')) {
+    return 'CONTA_BANCARIA';
+  }
+  if (f.includes('dinheiro') || f === 'espécie' || f === 'especie') {
+    return 'CAIXA_FISICO';
+  }
+  return 'CAIXA_FISICO';
+}
+
+export interface ValidacaoCompatibilidadeResultado {
+  valido: boolean;
+  alerta?: string;
+  incoerente: boolean;
+}
+
+/**
+ * Valida a compatibilidade financeira entre a forma de pagamento e o meio financeiro escolhido,
+ * detectando incoerências operacionais (ex: PIX lançado no Caixa Físico ou Dinheiro no Bancário).
+ */
+export function validarCompatibilidadeFinanceira(
+  formaPagamento: string,
+  meioFinanceiro: MeioFinanceiro
+): ValidacaoCompatibilidadeResultado {
+  const f = (formaPagamento || '').toLowerCase().trim();
+
+  // Caso 1: Dinheiro físico com Conta Bancária
+  if ((f === 'dinheiro' || f === 'dinheiro físico') && meioFinanceiro === 'CONTA_BANCARIA') {
+    return {
+      valido: true,
+      incoerente: true,
+      alerta: 'Atenção: A forma "Dinheiro" foi associada à "Conta Bancária". Se for depósito bancário já efetuado, mantenha; caso contrário, selecione "Caixa Físico".'
+    };
+  }
+
+  // Caso 2: PIX com Caixa Físico
+  if (f.includes('pix') && !f.includes('dinheiro') && meioFinanceiro === 'CAIXA_FISICO') {
+    return {
+      valido: true,
+      incoerente: true,
+      alerta: 'Atenção: A forma "PIX" transita eletronicamente em conta bancária. Selecionar "Caixa Físico" causará divergência no fechamento do cofre da igreja.'
+    };
+  }
+
+  // Caso 3: Transferência / TED / DOC / Boleto com Caixa Físico
+  if ((f.includes('transferência') || f.includes('transferencia') || f.includes('ted') || f.includes('boleto') || f.includes('cartão') || f.includes('cartao')) && meioFinanceiro === 'CAIXA_FISICO') {
+    return {
+      valido: true,
+      incoerente: true,
+      alerta: 'Atenção: Pagamentos eletrônicos/bancários devem ser associados à "Conta Bancária & PIX".'
+    };
+  }
+
+  return {
+    valido: true,
+    incoerente: false
+  };
+}
+
+/**
+ * Utilitário SSOT para resolver o meio financeiro de receitas e despesas,
+ * garantindo retrocompatibilidade com registros legados.
+ */
+export function resolverMeioFinanceiroReceita(r: Partial<Receita>): MeioFinanceiro {
+  if (r.meioFinanceiro) return r.meioFinanceiro;
+  
+  const forma = (r.formaPagamento || '').toLowerCase();
+  if (forma.includes('+') || forma.includes('misto')) {
+    return 'MISTO';
+  }
+  if (forma.includes('pix') || forma.includes('transferência') || forma.includes('transferencia') || forma.includes('ted') || forma.includes('doc') || forma.includes('cartão') || forma.includes('cartao') || forma.includes('banc')) {
+    return 'CONTA_BANCARIA';
+  }
+  return 'CAIXA_FISICO';
+}
+
+export function resolverMeioFinanceiroDespesa(d: Partial<Despesa>): MeioFinanceiro {
+  if (d.meioFinanceiro) return d.meioFinanceiro;
+  
+  const forma = ((d.formaPagamento as string) || '').toLowerCase().trim();
+  if (forma.includes('+') || forma.includes('misto')) {
+    return 'MISTO';
+  }
+  // Compatibilidade com RPC legado que gravava o meio de custódia no campo forma_pagamento.
+  if (['conta_bancaria', 'conta bancaria', 'banco', 'transf'].includes(forma)) {
+    return 'CONTA_BANCARIA';
+  }
+  if (forma.includes('pix') || forma.includes('transferência') || forma.includes('transferencia') || forma.includes('ted') || forma.includes('doc') || forma.includes('cartão') || forma.includes('cartao') || forma.includes('boleto') || forma.includes('débito') || forma.includes('debito') || forma.includes('banc')) {
+    return 'CONTA_BANCARIA';
+  }
+  // Dinheiro/espécie é uma origem identificável. Forma vazia ou desconhecida
+  // não pode ser presumida como cofre: fica pendente de conciliação.
+  if (forma.includes('dinheiro') || forma === 'espécie' || forma === 'especie' || forma === 'numerário' || forma === 'numerario' || forma === 'cash') {
+    return 'CAIXA_FISICO';
+  }
+  return 'MISTO';
+}
+
+export interface BalancoSegregado {
+  // Caixa Físico (Espécie / Cofre da Unidade)
+  caixaEntradas: number;
+  caixaSaidas: number;
+  caixaSaldo: number;
+  caixaInicial?: number;
+  
+  // Bancário / PIX
+  bancoEntradas: number;
+  bancoSaidas: number;
+  bancoSaldo: number;
+  bancoInicial?: number;
+
+  // CRED-084: Custódia Indeterminada (Receitas mistas legadas pendentes de conciliação física/bancária)
+  pendenciasConciliacaoCustodia: number;
+  pendenciasConciliacaoSaidas: number;
+
+  // Transferências Internas de Custódia (Impacto Líquido Nulo no Resultado)
+  transferenciasCaixaParaBanco: number; // Depósitos realizados (sai do cofre, entra no banco)
+  transferenciasBancoParaCaixa: number; // Saques/Suprimentos (sai do banco, entra no cofre)
+  
+  // Consolidado Econômico
+  totalEntradas: number;
+  totalSaidas: number;
+  totalSaldo: number;
+  saldoInicialTransportado?: number;
+  resultadoOperacionalMes?: number;
+
+  // Situação da Conta Bancária da Unidade
+  statusConta: StatusContaBancariaFilial;
+  descricaoConta: string;
+  chavePixMascarada?: string;
+  bancoInfoMascarada?: string;
+}
+
+/**
+ * Mascara dados bancários para exibição segura em UI (evitando exposição indevida).
+ */
+export function mascararChavePix(chave?: string): string | undefined {
+  if (!chave) return undefined;
+  if (chave.includes('@')) {
+    const [user, domain] = chave.split('@');
+    if (user.length <= 3) return `***@${domain}`;
+    return `${user.substring(0, 3)}***@${domain}`;
+  }
+  if (chave.length >= 11) {
+    return `${chave.substring(0, 3)}.***.***-${chave.substring(chave.length - 2)}`;
+  }
+  return '***';
+}
+
+export function mascararConta(conta?: string): string | undefined {
+  if (!conta) return undefined;
+  if (conta.length <= 4) return `***-${conta.slice(-1)}`;
+  return `***${conta.slice(-4)}`;
+}
+
+/**
+ * Calcula o balanço financeiro segregado (Caixa Físico vs. Bancário)
+ * para a congregação informada, considerando:
+ * 1. Receitas com suporte a composição mista (espécie + eletrônico)
+ * 2. Despesas com suporte a composição mista
+ * 3. Transferências internas de custódia (depósitos no banco e retiradas para cofre)
+ * 4. Preservação estrita de ΔReceita = 0, ΔDespesa = 0, ΔResultado = 0 para movimentações de custódia
+ */
+/**
+ * Regra única para a posição financeira operacional: pendências e rascunhos
+ * não são desembolsos confirmados. Mantém também os filtros contábeis usados
+ * pelo balanço segregado para evitar totais divergentes na mesma tela.
+ */
+/** Elegibilidade única de saídas efetivadas no extrato analítico. Lançamentos aprovados/pendentes não são desembolsos. */
+export function despesaElegivelParaExtrato(d: Partial<Despesa>): boolean {
+  return despesaElegivelParaPosicaoFinanceira(d) &&
+    (d.statusContabil !== 'RETIFICADO' || d.subcategoria === 'Ajuste de Retificação');
+}
+
+export function despesaElegivelParaPosicaoFinanceira(d: Partial<Despesa>): boolean {
+  const status = String(d.status || '').trim().toLocaleLowerCase('pt-BR');
+  // Dados persistidos/adaptados devem ter status explícito; ausência explícita falha fechado.
+  // Compatibilidade: objetos legados do motor puro que sequer declaram a propriedade status
+  // continuam aceitos até serem normalizados pelo adaptador. Não se aplica a status: undefined.
+  const statusFinanceiroElegivel = ['efetivado', 'efetivada', 'pago', 'paga'];
+  const statusDeclarado = Object.prototype.hasOwnProperty.call(d, 'status');
+  const statusValido = statusDeclarado
+    ? statusFinanceiroElegivel.includes(status)
+    : true;
+  return !d.cancelado &&
+    statusValido &&
+    (d.statusContabil !== 'RETIFICADO' || d.subcategoria === 'Ajuste de Retificação') &&
+    d.statusContabil !== 'ESTORNO_COMPENSATORIO';
+}
+
+export function calcularBalancoSegregado(
+  filial: Filial,
+  receitas: Receita[],
+  despesas: Despesa[],
+  movimentacoesCustodia: MovimentacaoCustodia[] = [],
+  custodiaInicial?: { 
+    caixa?: number; 
+    banco?: number; 
+    total?: number;
+    saldoInicialOperacional?: number;
+    tipoOrigem?: string;
+    aberturaInfo?: any;
+  }
+): BalancoSegregado {
+  const filialId = filial.id;
+  const statusConta: StatusContaBancariaFilial = filial.statusContaBancaria || (filial.isSede ? 'PROPRIA' : 'COMPARTILHADA_SEDE');
+
+  const caixaInicial = Number(custodiaInicial?.caixa) || 0;
+  const bancoInicial = Number(custodiaInicial?.banco) || 0;
+  const isMarcoZero = custodiaInicial?.tipoOrigem === 'MARCO_ZERO_IMPLANTACAO' && custodiaInicial?.aberturaInfo?.ativo === true;
+  const dataBaseMarcoZero = custodiaInicial?.aberturaInfo?.dataBase;
+
+  let caixaEntradas = 0;
+  let caixaSaidas = 0;
+  let bancoEntradas = 0;
+  let bancoSaidas = 0;
+  let pendenciasConciliacaoCustodia = 0;
+  let pendenciasConciliacaoSaidas = 0;
+
+  // Processar receitas ativas da congregação
+  receitas
+    .filter(r => r.filialId === filialId && !r.cancelado && r.statusContabil !== 'RETIFICADO' && r.statusContabil !== 'ESTORNO_COMPENSATORIO')
+    .forEach(r => {
+      const valTotal = Number(r.valor) || 0;
+      
+      // REGRA 1 — COMPOSIÇÃO PERSISTIDA E MATEMATICAMENTE CONSISTENTE
+      const composicao = validarComposicaoCustodia(valTotal, r.composicao);
+      if (composicao.status === 'VALIDA' && composicaoMistaCompleta(r.formaPagamento, r.meioFinanceiro, r.composicao)) {
+        caixaEntradas += composicao.dinheiro;
+        bancoEntradas += composicao.pix + composicao.outros;
+      } else if (composicao.status === 'INVALIDA' || isFormaMista(r.formaPagamento, r.meioFinanceiro)) {
+        // Composição inválida ou ausente em lançamento misto: valor integral pendente de conciliação.
+        pendenciasConciliacaoCustodia += valTotal;
+      } else {
+        const meio = resolverMeioFinanceiroReceita(r);
+        if (meio === 'CONTA_BANCARIA') {
+          bancoEntradas += valTotal;
+        } else {
+          caixaEntradas += valTotal;
+        }
+      }
+    });
+
+  // Processar despesas ativas da congregação
+  despesas
+    .filter(d => 
+      d.filialId === filialId &&
+      despesaElegivelParaPosicaoFinanceira(d)
+    )
+    .forEach(d => {
+      const valTotal = Number(d.valor) || 0;
+      
+      const composicao = validarComposicaoCustodia(valTotal, d.composicao);
+      if (composicao.status === 'VALIDA' && composicaoMistaCompleta(d.formaPagamento, d.meioFinanceiro, d.composicao)) {
+        caixaSaidas += composicao.dinheiro;
+        bancoSaidas += composicao.pix + composicao.outros;
+      } else if (
+        composicao.status === 'INVALIDA' ||
+        isFormaMista(d.formaPagamento, d.meioFinanceiro) ||
+        resolverMeioFinanceiroDespesa(d) === 'MISTO'
+      ) {
+        // Origem ausente/ambígua nunca é lançada automaticamente no cofre ou no banco.
+        // O fato efetivado permanece no consolidado, mas aguarda conciliação de custódia.
+        pendenciasConciliacaoSaidas += valTotal;
+      } else {
+        const meio = resolverMeioFinanceiroDespesa(d);
+        if (meio === 'CONTA_BANCARIA') bancoSaidas += valTotal;
+        else caixaSaidas += valTotal;
+      }
+    });
+
+  // Processar Transferências Internas de Custódia (Depósitos no banco e retiradas para cofre)
+  let transferenciasCaixaParaBanco = 0;
+  let transferenciasBancoParaCaixa = 0;
+
+  (movimentacoesCustodia || [])
+    .filter(m => m.filialId === filialId && m.status !== 'CANCELADO' && m.sincronizacao !== 'PENDENTE')
+    .forEach(m => {
+      // Isenção Semântica Canônica: Ajustes de Reconciliação de Balanço já estão refletidos na camada operacional de receitas/despesas
+      const isAjusteReconciliacao = m.finalidade?.trim() === 'Ajuste de Reconciliação do Balanço Segregado';
+      if (isAjusteReconciliacao) {
+        return;
+      }
+
+      const val = Number(m.valor) || 0;
+      if (m.origem === 'CAIXA_FISICO' && m.destino === 'CONTA_BANCARIA') {
+        transferenciasCaixaParaBanco += val;
+      } else if (m.origem === 'CONTA_BANCARIA' && m.destino === 'CAIXA_FISICO') {
+        transferenciasBancoParaCaixa += val;
+      }
+    });
+
+  // Consolidado Contábil da Entidade (Inviolabilidade: Transferências de custódia se anulam e não alteram o resultado)
+  const totalEntradas = Math.round((caixaEntradas + bancoEntradas + pendenciasConciliacaoCustodia) * 100) / 100;
+  const totalSaidas = Math.round((caixaSaidas + bancoSaidas + pendenciasConciliacaoSaidas) * 100) / 100;
+  const resultadoOperacionalMes = Math.round((totalEntradas - totalSaidas) * 100) / 100;
+
+  // HML-COR-POSICAO-001: Separação estrita entre Saldo Operacional e Posição Certificada de Marco Zero
+  const saldoOperacionalInicial = custodiaInicial?.saldoInicialOperacional !== undefined
+    ? Number(custodiaInicial.saldoInicialOperacional)
+    : (isMarcoZero && custodiaInicial?.aberturaInfo?.composicaoInformada?.saldoAnteriorDeclarado !== undefined
+        ? Number(custodiaInicial.aberturaInfo.composicaoInformada.saldoAnteriorDeclarado)
+        : (custodiaInicial?.total !== undefined
+            ? Number(custodiaInicial.total)
+            : Math.round((caixaInicial + bancoInicial) * 100) / 100));
+
+  const saldoInicialTransportado = isMarcoZero
+    ? ((totalEntradas > 0 || totalSaidas > 0) ? saldoOperacionalInicial : (custodiaInicial?.total !== undefined ? Number(custodiaInicial.total) : saldoOperacionalInicial))
+    : (custodiaInicial?.total !== undefined
+        ? Number(custodiaInicial.total)
+        : Math.round((caixaInicial + bancoInicial) * 100) / 100);
+
+  let caixaSaldo: number;
+  let bancoSaldo: number;
+  let totalSaldo: number;
+
+  if (isMarcoZero) {
+    // Marco Zero de Implantação: Os saldos físico e bancário certificados na data-base
+    // já contemplam os lançamentos ocorridos até a data-base.
+    if (dataBaseMarcoZero) {
+      let caixaEntradasApos = 0;
+      let caixaSaidasApos = 0;
+      let bancoEntradasApos = 0;
+      let bancoSaidasApos = 0;
+      let transCaixaParaBancoApos = 0;
+      let transBancoParaCaixaApos = 0;
+
+      receitas
+        .filter(r => r.filialId === filialId && !r.cancelado && r.statusContabil !== 'RETIFICADO' && r.statusContabil !== 'ESTORNO_COMPENSATORIO')
+        .forEach(r => {
+          if (r.data && r.data > dataBaseMarcoZero) {
+            const valTotal = Number(r.valor) || 0;
+            const composicao = validarComposicaoCustodia(valTotal, r.composicao);
+            if (composicao.status === 'VALIDA' && composicaoMistaCompleta(r.formaPagamento, r.meioFinanceiro, r.composicao)) {
+              caixaEntradasApos += composicao.dinheiro;
+              bancoEntradasApos += composicao.pix + composicao.outros;
+            } else if (composicao.status === 'INVALIDA' || isFormaMista(r.formaPagamento, r.meioFinanceiro)) {
+              // CRED-084: valor integral permanece pendente; não distribuir parcela inválida.
+              // Pendência já contabilizada no percurso principal; não duplicar ao calcular saldo após data-base.
+            } else {
+              const meio = resolverMeioFinanceiroReceita(r);
+              if (meio === 'CONTA_BANCARIA') bancoEntradasApos += valTotal;
+              else caixaEntradasApos += valTotal;
+            }
+          }
+        });
+
+      despesas
+        .filter(d =>
+          d.filialId === filialId &&
+          despesaElegivelParaPosicaoFinanceira(d)
+        )
+        .forEach(d => {
+          if (d.data && d.data > dataBaseMarcoZero) {
+            const valTotal = Number(d.valor) || 0;
+            const composicao = validarComposicaoCustodia(valTotal, d.composicao);
+            if (composicao.status === 'VALIDA' && composicaoMistaCompleta(d.formaPagamento, d.meioFinanceiro, d.composicao)) {
+              caixaSaidasApos += composicao.dinheiro;
+              bancoSaidasApos += composicao.pix + composicao.outros;
+            } else if (
+              composicao.status === 'INVALIDA' ||
+              isFormaMista(d.formaPagamento, d.meioFinanceiro) ||
+              resolverMeioFinanceiroDespesa(d) === 'MISTO'
+            ) {
+              // Origem ausente/ambígua: permanece pendente; não atribuir a uma custódia.
+            } else {
+              const meio = resolverMeioFinanceiroDespesa(d);
+              if (meio === 'CONTA_BANCARIA') bancoSaidasApos += valTotal;
+              else caixaSaidasApos += valTotal;
+            }
+          }
+        });
+
+      (movimentacoesCustodia || [])
+        .filter(m => m.filialId === filialId && m.status !== 'CANCELADO')
+        .forEach(m => {
+          const isAjusteReconciliacao = m.finalidade?.trim() === 'Ajuste de Reconciliação do Balanço Segregado';
+          if (isAjusteReconciliacao) return;
+
+          const dataM = m.data;
+          if (dataM && dataM > dataBaseMarcoZero) {
+            const val = Number(m.valor) || 0;
+            if (m.origem === 'CAIXA_FISICO' && m.destino === 'CONTA_BANCARIA') transCaixaParaBancoApos += val;
+            else if (m.origem === 'CONTA_BANCARIA' && m.destino === 'CAIXA_FISICO') transBancoParaCaixaApos += val;
+          }
+        });
+
+      caixaSaldo = Math.round((caixaInicial + caixaEntradasApos - caixaSaidasApos - transCaixaParaBancoApos + transBancoParaCaixaApos) * 100) / 100;
+      bancoSaldo = Math.round((bancoInicial + bancoEntradasApos - bancoSaidasApos + transCaixaParaBancoApos - transBancoParaCaixaApos) * 100) / 100;
+    } else {
+      caixaSaldo = caixaInicial;
+      bancoSaldo = bancoInicial;
+    }
+
+    // O total consolidado no Marco Zero reflete os saldos físicos/bancários reconciliados
+    // (57,30 + 569,13 = 626,43), garantindo a igualdade matemática com 56,89 + 825,54 - 256,00 = 626,43
+    totalSaldo = Math.round((caixaSaldo + bancoSaldo) * 100) / 100;
+  } else {
+    // Modo Padrão / Competências Ordinárias
+    caixaSaldo = Math.round((caixaInicial + caixaEntradas - caixaSaidas - transferenciasCaixaParaBanco + transferenciasBancoParaCaixa) * 100) / 100;
+    bancoSaldo = Math.round((bancoInicial + bancoEntradas - bancoSaidas + transferenciasCaixaParaBanco - transferenciasBancoParaCaixa) * 100) / 100;
+    totalSaldo = Math.round((saldoInicialTransportado + resultadoOperacionalMes) * 100) / 100;
+  }
+
+  let descricaoConta = '';
+  let chavePixMascarada: string | undefined;
+  let bancoInfoMascarada: string | undefined;
+
+  if (statusConta === 'PROPRIA') {
+    descricaoConta = filial.bancoNome ? `${filial.bancoNome}` : 'Conta Própria da Unidade';
+    if (filial.agencia && filial.contaCorrente) {
+      bancoInfoMascarada = `Ag. ${filial.agencia} / CC ${mascararConta(filial.contaCorrente)}`;
+    }
+    chavePixMascarada = mascararChavePix(filial.chavePix);
+  } else if (statusConta === 'COMPARTILHADA_SEDE') {
+    descricaoConta = 'Conta Bancária sob Custódia da Sede';
+    chavePixMascarada = mascararChavePix(filial.chavePix || 'financeiro.adbraspb@igreja.org');
+  } else {
+    descricaoConta = 'Sem conta própria (Custódia e liquidação via Sede)';
+  }
+
+  return {
+    caixaEntradas,
+    caixaSaidas,
+    caixaSaldo,
+    caixaInicial,
+    bancoEntradas,
+    bancoSaidas,
+    bancoSaldo,
+    bancoInicial,
+    pendenciasConciliacaoCustodia,
+    pendenciasConciliacaoSaidas,
+    transferenciasCaixaParaBanco,
+    transferenciasBancoParaCaixa,
+    totalEntradas,
+    totalSaidas,
+    totalSaldo,
+    saldoInicialTransportado,
+    resultadoOperacionalMes,
+    statusConta,
+    descricaoConta,
+    chavePixMascarada,
+    bancoInfoMascarada
+  };
+}
