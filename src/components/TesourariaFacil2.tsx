@@ -8,6 +8,7 @@ import {
   validarDisponibilidadeCustodia,
   validarTransferenciaCustodia,
   isCompetenciaFechada,
+  isReceitaIsentaRepasse,
   round2
 } from '../utils/financeiroSegregado';
 import {
@@ -747,6 +748,20 @@ export default function TesourariaFacil2({
           <span>
             <strong>Competência {selectedMes} selada/homologada pela Sede.</strong> Novos lançamentos, transferências ou alterações estão bloqueados nesta competência.
           </span>
+        </div>
+      )}
+
+      {posicao.bloqueioAbertura && (
+        <div className="bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 rounded-2xl p-4 flex items-start gap-3 text-xs text-rose-800 dark:text-rose-200">
+          <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+          <div>
+            <strong className="block font-black">
+              Bloqueio de Custódia (Fail-Closed): Certificado de Abertura Ausente ou Não Homologado
+            </strong>
+            <span>
+              Motivo: <code>{posicao.motivoBloqueio || 'CERTIFICADO_AUSENTE'}</code> ({posicao.origemSaldoInicial}). Despesas, transferências entre custódias, submissão, homologação e transporte M→M+1 permanecem bloqueados até certificação formal pela Sede.
+            </span>
+          </div>
         </div>
       )}
 
@@ -2097,15 +2112,9 @@ export default function TesourariaFacil2({
 
       {/* MODAL RECEBER DINHEIRO (LANÇAR ENTRADA NO CAIXA - SCREENSHOT ATUALIZADO) */}
       {activeModal === 'RECEBER' && canLancarReceita && (() => {
-        const isIsentoRepasse = 
-          newRecCategoriaEntrada === 'Outras Entradas' ||
-          newRecCategoriaEntrada === 'Campanhas e Construção' ||
-          newRecCategoriaEntrada === 'Eventos / Cantina' ||
-          newRecDestinacaoRecurso !== 'Geral / Livre Aplicação' ||
-          newRecDestinacaoCategoria === 'Oferta de Missões' ||
-          newRecDestinacaoCategoria === 'Campanha de Construção' ||
-          newRecDestinacaoCategoria === 'Vendas / Cantina' ||
-          newRecDestinacaoCategoria === 'Outras Entradas';
+        const isIsentoRepasse = isReceitaIsentaRepasse(
+          newRecDestinacaoCategoria || newRecCategoriaEntrada
+        );
 
         return (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">

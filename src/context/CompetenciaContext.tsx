@@ -2,12 +2,14 @@ import React, { createContext, useContext, useState } from 'react';
 
 interface CompetenciaContextType {
   competenciaAtual: string;
+  competenciaAtiva: string;
   setCompetenciaAtual: (comp: string) => void;
   sincronizarCompetenciaUnidade: (filialId: string, datasAtividade: string[]) => void;
 }
 
 const CompetenciaContext = createContext<CompetenciaContextType>({
   competenciaAtual: '2026-11',
+  competenciaAtiva: '2026-11',
   setCompetenciaAtual: () => {},
   sincronizarCompetenciaUnidade: () => {},
 });
@@ -25,7 +27,14 @@ export const CompetenciaProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   return (
-    <CompetenciaContext.Provider value={{ competenciaAtual, setCompetenciaAtual, sincronizarCompetenciaUnidade }}>
+    <CompetenciaContext.Provider
+      value={{
+        competenciaAtual,
+        competenciaAtiva: competenciaAtual,
+        setCompetenciaAtual,
+        sincronizarCompetenciaUnidade
+      }}
+    >
       {children}
     </CompetenciaContext.Provider>
   );

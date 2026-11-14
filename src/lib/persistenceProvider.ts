@@ -19,6 +19,7 @@ import {
   ConviteInstitucional
 } from '../types';
 import { isSupabaseConfigured, supabase } from './supabase';
+import { getStoredStrict, setStoredStrict } from '../utils/safeStorage';
 
 export interface IPersistenceProvider {
   name: 'local' | 'supabase';
@@ -33,25 +34,9 @@ export interface IPersistenceProvider {
   saveUser(user: User): Promise<void>;
 }
 
-const memoryFallbackStore = new Map<string, string>();
-
-function storageGet(key: string): string | null {
-  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-    return localStorage.getItem(key);
-  }
-  return memoryFallbackStore.get(key) ?? null;
-}
-
-function storageSet(key: string, value: string): void {
-  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-    localStorage.setItem(key, value);
-  } else {
-    memoryFallbackStore.set(key, value);
-  }
-}
-
 /**
  * Provedor Local (Contingência SSOT / localStorage / memoryFallback)
+ * Fail-closed via safeStorage: erro de leitura/JSON ou falha de escrita lança exceção explícita.
  */
 class LocalPersistenceProvider implements IPersistenceProvider {
   name = 'local' as const;
@@ -60,13 +45,15 @@ class LocalPersistenceProvider implements IPersistenceProvider {
   }
 
   private getStoredList<T>(key: string, fallback: T): T {
-    const item = storageGet(key);
-    if (!item) return fallback;
-    try { return JSON.parse(item); } catch { return fallback; }
+    return getStoredStrict<T>(key, {
+      labFallback: fallback,
+      isCriticalFinancial: key !== 'st_users_directory',
+      isProduction: false
+    });
   }
 
   private setStoredList<T>(key: string, value: T): void {
-    storageSet(key, JSON.stringify(value));
+    setStoredStrict(key, value);
   }
 
   async getReceitas(): Promise<Receita[]> {

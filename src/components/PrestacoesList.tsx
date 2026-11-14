@@ -266,6 +266,15 @@ export default function PrestacoesList({
             </div>
           </div>
 
+          {posicaoSubmissao.bloqueioAbertura && (
+            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2 font-bold">
+              <Lock className="h-4 w-4 text-rose-600 shrink-0" />
+              <span>
+                Submissão bloqueada (Fail-Closed): Certificado de abertura ausente ou inválido ({posicaoSubmissao.motivoBloqueio || 'CERTIFICADO_AUSENTE'}).
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row gap-3">
             <input
               type="text"
@@ -276,7 +285,7 @@ export default function PrestacoesList({
             />
             <button
               type="submit"
-              disabled={isBusy}
+              disabled={isBusy || Boolean(posicaoSubmissao.bloqueioAbertura)}
               className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-black text-xs cursor-pointer flex items-center justify-center gap-2"
             >
               <Send className="h-3.5 w-3.5" />

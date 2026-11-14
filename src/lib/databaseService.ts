@@ -36,8 +36,16 @@ import {
   calcularPosicaoFinanceiraSegregada,
   gerarAberturaTransporteMensal,
   gerarHashSnapshotDeterministico,
-  isCompetenciaFechada
+  isCompetenciaFechada,
+  sugerirMeioFinanceiro,
+  validarAutorizacaoIsencaoRepasse,
+  validarCertificadoAbertura
 } from '../utils/financeiroSegregado';
+import {
+  getStoredStrict,
+  resetSafeMemoryStorage,
+  setStoredStrict
+} from '../utils/safeStorage';
 import {
   can,
   canAccessFilialData,
@@ -69,43 +77,8 @@ export function notifySubscribers(): void {
   });
 }
 
-const memoryFallbackStore = new Map<string, string>();
-
 export function resetLocalStoreForTests(): void {
-  memoryFallbackStore.clear();
-  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-    localStorage.clear();
-  }
-}
-
-function storageGet(key: string): string | null {
-  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-    return localStorage.getItem(key);
-  }
-  return memoryFallbackStore.get(key) ?? null;
-}
-
-function storageSet(key: string, value: string): void {
-  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
-    localStorage.setItem(key, value);
-  } else {
-    memoryFallbackStore.set(key, value);
-  }
-}
-
-function getStored<T>(key: string, fallback: T): T {
-  const item = storageGet(key);
-  if (!item) return fallback;
-  try {
-    return JSON.parse(item);
-  } catch {
-    return fallback;
-  }
-}
-
-function setStored<T>(key: string, value: T): void {
-  storageSet(key, JSON.stringify(value));
-  notifySubscribers();
+  resetSafeMemoryStorage();
 }
 
 function isProductionRuntime(): boolean {
@@ -116,6 +89,19 @@ function isProductionRuntime(): boolean {
       process.env?.PROD === 'true' ||
       process.env?.VERCEL_ENV === 'production');
   return viteProd || nodeProd;
+}
+
+function getStored<T>(key: string, fallback: T, isCriticalFinancial = false): T {
+  return getStoredStrict<T>(key, {
+    labFallback: fallback,
+    isCriticalFinancial,
+    isProduction: isProductionRuntime()
+  });
+}
+
+function setStored<T>(key: string, value: T): void {
+  setStoredStrict(key, value);
+  notifySubscribers();
 }
 
 const PREVIEW_SANDBOX_ALLOWLIST = new Set([
@@ -162,7 +148,7 @@ export function sanitizeUserPublic(u: User & { password?: string }): User {
 export const databaseService = {
   // RECEITAS
   async getReceitas(requester?: User): Promise<Receita[]> {
-    const all = getStored<Receita[]>('st_receitas', initialReceitas);
+    const all = getStored<Receita[]>('st_receitas', initialReceitas, true);
     if (requester && requester.filialId !== 'SEDE') {
       return all.filter(r => r.filialId === requester.filialId);
     }
@@ -177,13 +163,82 @@ export const databaseService = {
         throw new Error('Acesso negado: operação restrita à própria congregação.');
       }
     }
+    const mes = (rec.data || '').slice(0, 7);
+    const [closed, prestacoes] = await Promise.all([
+      this.getPeriodosEncerrados(rec.filialId),
+      this.getPrestacoes()
+    ]);
+    if (isCompetenciaFechada(mes, rec.filialId, closed, prestacoes)) {
+      throw new Error(
+        `Competência ${mes} já está encerrada/homologada pela Sede para ${rec.filialId}. Lançamento bloqueado.`
+      );
+    }
+
     const list = await this.getReceitas();
+    let isIsentaRepasse = Boolean(rec.isIsentaRepasse);
+    let isencaoAutorizadaPor = rec.isencaoAutorizadaPor;
+    let isencaoAutorizadaPorUid = rec.isencaoAutorizadaPorUid;
+    let isencaoAutorizadaPorRole = rec.isencaoAutorizadaPorRole;
+    let motivoIsencao = rec.motivoIsencao;
+    let documentoRefIsencao = rec.documentoRefIsencao;
+    let isencaoBloqueadaMotivo: string | undefined;
+
+    if (isIsentaRepasse) {
+      const checkIsencao = validarAutorizacaoIsencaoRepasse(rec, actor);
+      if (checkIsencao.autorizada) {
+        isencaoAutorizadaPor = actor?.name || rec.isencaoAutorizadaPor?.trim();
+        isencaoAutorizadaPorUid = actor?.id || rec.isencaoAutorizadaPorUid;
+        isencaoAutorizadaPorRole = actor?.role || rec.isencaoAutorizadaPorRole;
+        motivoIsencao = rec.motivoIsencao?.trim();
+        documentoRefIsencao = rec.documentoRefIsencao?.trim();
+      } else {
+        isencaoBloqueadaMotivo = checkIsencao.motivoRecusa || 'Governança institucional de isenção não comprovada.';
+        isIsentaRepasse = false;
+        isencaoAutorizadaPor = undefined;
+        isencaoAutorizadaPorUid = undefined;
+        isencaoAutorizadaPorRole = undefined;
+        motivoIsencao = undefined;
+        documentoRefIsencao = undefined;
+      }
+    }
+
+    const meioResolvido = rec.meioFinanceiro || sugerirMeioFinanceiro(rec.formaPagamento);
     const created: Receita = {
       ...rec,
+      meioFinanceiro: meioResolvido,
+      isIsentaRepasse,
+      isencaoAutorizadaPor,
+      isencaoAutorizadaPorUid,
+      isencaoAutorizadaPorRole,
+      motivoIsencao,
+      documentoRefIsencao,
       id: `rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       criadoEm: new Date().toISOString()
     };
     setStored('st_receitas', [created, ...list]);
+
+    if (isencaoBloqueadaMotivo) {
+      await this.addAuditoriaLog({
+        usuario: actor?.name || rec.criadoPor || 'Sistema',
+        role: actor?.role || 'UNKNOWN',
+        data: new Date().toISOString().split('T')[0],
+        hora: new Date().toLocaleTimeString('pt-BR'),
+        ip: '127.0.0.1',
+        filial_id: rec.filialId,
+        acao: `[BLOQUEIO ISENÇÃO REPASSE] Flag isIsentaRepasse rejeitada e removida em ${created.id} (${rec.categoria} - R$ ${Number(rec.valor).toFixed(2)}): ${isencaoBloqueadaMotivo}`
+      });
+    } else if (isIsentaRepasse) {
+      await this.addAuditoriaLog({
+        usuario: isencaoAutorizadaPor || actor?.name || 'Tesouraria Sede',
+        role: isencaoAutorizadaPorRole || actor?.role || 'TESOUREIRO',
+        data: new Date().toISOString().split('T')[0],
+        hora: new Date().toLocaleTimeString('pt-BR'),
+        ip: '127.0.0.1',
+        filial_id: rec.filialId,
+        acao: `[ISENÇÃO REPASSE AUTORIZADA] Receita ${created.id} (${rec.categoria} - R$ ${Number(rec.valor).toFixed(2)}) isentada por ${isencaoAutorizadaPor}. Doc: ${documentoRefIsencao} | Motivo: ${motivoIsencao}`
+      });
+    }
+
     return created;
   },
   async retificarReceita(
@@ -201,7 +256,11 @@ export const databaseService = {
       throw new Error('Motivo da retificação/estorno é obrigatório para trilha de auditoria.');
     }
 
-    const list = await this.getReceitas();
+    const [list, closed, prestacoes] = await Promise.all([
+      this.getReceitas(),
+      this.getPeriodosEncerrados(),
+      this.getPrestacoes()
+    ]);
     const idx = list.findIndex(r => r.id === id);
     if (idx === -1) {
       throw new Error('Receita original não encontrada.');
@@ -212,6 +271,16 @@ export const databaseService = {
     }
     if (atual.cancelado || atual.statusContabil === 'RETIFICADO') {
       throw new Error('Este lançamento de receita já foi estornado/retificado anteriormente.');
+    }
+    const mesOriginal = (atual.data || '').slice(0, 7);
+    if (isCompetenciaFechada(mesOriginal, atual.filialId, closed, prestacoes)) {
+      throw new Error(`Competência ${mesOriginal} já está encerrada/homologada pela Sede. Retificação bloqueada.`);
+    }
+    if (substituicao?.data) {
+      const mesNovo = substituicao.data.slice(0, 7);
+      if (isCompetenciaFechada(mesNovo, atual.filialId, closed, prestacoes)) {
+        throw new Error(`Competência ${mesNovo} já está encerrada/homologada pela Sede. Retificadora bloqueada.`);
+      }
     }
 
     const agora = new Date().toISOString();
@@ -229,9 +298,42 @@ export const databaseService = {
 
     let substituta: Receita | undefined;
     if (substituicao && typeof substituicao.valor === 'number' && substituicao.valor > 0) {
+      const mergedCand = { ...atual, ...substituicao };
+      let isIsentaRepasse = Boolean(mergedCand.isIsentaRepasse);
+      let isencaoAutorizadaPor = mergedCand.isencaoAutorizadaPor;
+      let isencaoAutorizadaPorUid = mergedCand.isencaoAutorizadaPorUid;
+      let isencaoAutorizadaPorRole = mergedCand.isencaoAutorizadaPorRole;
+      let motivoIsencao = mergedCand.motivoIsencao;
+      let documentoRefIsencao = mergedCand.documentoRefIsencao;
+
+      if (isIsentaRepasse) {
+        const checkIsencao = validarAutorizacaoIsencaoRepasse(mergedCand, actor);
+        if (!checkIsencao.autorizada) {
+          isIsentaRepasse = false;
+          isencaoAutorizadaPor = undefined;
+          isencaoAutorizadaPorUid = undefined;
+          isencaoAutorizadaPorRole = undefined;
+          motivoIsencao = undefined;
+          documentoRefIsencao = undefined;
+        }
+      }
+
+      const meioResolvido =
+        substituicao.meioFinanceiro ||
+        (substituicao.formaPagamento
+          ? sugerirMeioFinanceiro(substituicao.formaPagamento)
+          : atual.meioFinanceiro || sugerirMeioFinanceiro(atual.formaPagamento));
+
       substituta = {
         ...atual,
         ...substituicao,
+        meioFinanceiro: meioResolvido,
+        isIsentaRepasse,
+        isencaoAutorizadaPor,
+        isencaoAutorizadaPorUid,
+        isencaoAutorizadaPorRole,
+        motivoIsencao,
+        documentoRefIsencao,
         id: `rec_ret_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         cancelado: false,
         statusContabil: 'RETIFICADORA',
@@ -259,7 +361,7 @@ export const databaseService = {
 
   // DESPESAS
   async getDespesas(requester?: User): Promise<Despesa[]> {
-    const all = getStored<Despesa[]>('st_despesas', initialDespesas);
+    const all = getStored<Despesa[]>('st_despesas', initialDespesas, true);
     if (requester && requester.filialId !== 'SEDE') {
       return all.filter(d => d.filialId === requester.filialId);
     }
@@ -274,9 +376,47 @@ export const databaseService = {
         throw new Error('Acesso negado: operação restrita à própria congregação.');
       }
     }
-    const list = await this.getDespesas();
+    const meioResolvido = desp.meioFinanceiro || sugerirMeioFinanceiro(desp.formaPagamento);
+    if (meioResolvido !== 'CAIXA_FISICO' && meioResolvido !== 'CONTA_BANCARIA') {
+      throw new Error(
+        'Bloqueio de Custódia: Despesa sem origem financeira definida (CAIXA_FISICO ou CONTA_BANCARIA) é bloqueada até conciliação.'
+      );
+    }
+
+    const mes = (desp.data || '').slice(0, 7);
+    const [list, aberturas, prestacoes, closed, receitas, transferencias] = await Promise.all([
+      this.getDespesas(),
+      this.getAberturas(),
+      this.getPrestacoes(),
+      this.getPeriodosEncerrados(desp.filialId),
+      this.getReceitas(),
+      this.getTransferenciasCustodia()
+    ]);
+
+    if (isCompetenciaFechada(mes, desp.filialId, closed, prestacoes)) {
+      throw new Error(
+        `Competência ${mes} já está encerrada/homologada pela Sede para ${desp.filialId}. Lançamento bloqueado.`
+      );
+    }
+
+    const pos = calcularPosicaoFinanceiraSegregada({
+      filialId: desp.filialId,
+      mesReferencia: mes,
+      receitas,
+      despesas: list,
+      aberturas,
+      prestacoes,
+      transferenciasInternas: transferencias
+    });
+    if (pos.bloqueioAbertura) {
+      throw new Error(
+        `Bloqueio de Custódia (Fail-Closed): Competência ${mes} de ${desp.filialId} sem certificado de abertura válido (${pos.motivoBloqueio || 'CERTIFICADO_AUSENTE'}).`
+      );
+    }
+
     const created: Despesa = {
       ...desp,
+      meioFinanceiro: meioResolvido,
       id: `des_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       criadoEm: new Date().toISOString()
     };
@@ -309,7 +449,14 @@ export const databaseService = {
       throw new Error('Motivo da retificação/estorno é obrigatório para trilha de auditoria.');
     }
 
-    const list = await this.getDespesas();
+    const [list, aberturas, prestacoes, closed, receitas, transferencias] = await Promise.all([
+      this.getDespesas(),
+      this.getAberturas(),
+      this.getPrestacoes(),
+      this.getPeriodosEncerrados(),
+      this.getReceitas(),
+      this.getTransferenciasCustodia()
+    ]);
     const idx = list.findIndex(d => d.id === id);
     if (idx === -1) {
       throw new Error('Despesa original não encontrada.');
@@ -320,6 +467,17 @@ export const databaseService = {
     }
     if (atual.cancelado || atual.statusContabil === 'RETIFICADO') {
       throw new Error('Este lançamento de despesa já foi estornado/retificado anteriormente.');
+    }
+
+    const mesOriginal = (atual.data || '').slice(0, 7);
+    if (isCompetenciaFechada(mesOriginal, atual.filialId, closed, prestacoes)) {
+      throw new Error(`Competência ${mesOriginal} já está encerrada/homologada pela Sede. Retificação bloqueada.`);
+    }
+    if (substituicao?.data) {
+      const mesNovo = substituicao.data.slice(0, 7);
+      if (isCompetenciaFechada(mesNovo, atual.filialId, closed, prestacoes)) {
+        throw new Error(`Competência ${mesNovo} já está encerrada/homologada pela Sede. Retificadora bloqueada.`);
+      }
     }
 
     const agora = new Date().toISOString();
@@ -337,9 +495,36 @@ export const databaseService = {
 
     let substituta: Despesa | undefined;
     if (substituicao && typeof substituicao.valor === 'number' && substituicao.valor > 0) {
+      const meioResolvido =
+        substituicao.meioFinanceiro ||
+        (substituicao.formaPagamento
+          ? sugerirMeioFinanceiro(substituicao.formaPagamento)
+          : atual.meioFinanceiro || sugerirMeioFinanceiro(atual.formaPagamento));
+      if (meioResolvido !== 'CAIXA_FISICO' && meioResolvido !== 'CONTA_BANCARIA') {
+        throw new Error(
+          'Bloqueio de Custódia: Despesa retificadora sem origem financeira definida (CAIXA_FISICO ou CONTA_BANCARIA) é bloqueada.'
+        );
+      }
+      const mesNovo = (substituicao.data || atual.data || '').slice(0, 7);
+      const pos = calcularPosicaoFinanceiraSegregada({
+        filialId: atual.filialId,
+        mesReferencia: mesNovo,
+        receitas,
+        despesas: nextList,
+        aberturas,
+        prestacoes,
+        transferenciasInternas: transferencias
+      });
+      if (pos.bloqueioAbertura) {
+        throw new Error(
+          `Bloqueio de Custódia (Fail-Closed): Competência ${mesNovo} de ${atual.filialId} sem certificado de abertura válido (${pos.motivoBloqueio || 'CERTIFICADO_AUSENTE'}).`
+        );
+      }
+
       substituta = {
         ...atual,
         ...substituicao,
+        meioFinanceiro: meioResolvido,
         id: `des_ret_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         cancelado: false,
         statusContabil: 'RETIFICADORA',
@@ -354,7 +539,7 @@ export const databaseService = {
     setStored('st_despesas', nextList);
     await this.addAuditoriaLog({
       usuario: retificadoPor,
-      role: 'TESOUREIRO',
+      role: actor?.role || 'TESOUREIRO',
       data: agora.split('T')[0],
       hora: new Date().toLocaleTimeString('pt-BR'),
       ip: '127.0.0.1',
@@ -367,7 +552,7 @@ export const databaseService = {
 
   // TRANSFERÊNCIAS INTERNAS ENTRE CUSTÓDIAS (NEUTRAS)
   async getTransferenciasCustodia(): Promise<TransferenciaCustodia[]> {
-    return getStored<TransferenciaCustodia[]>('st_transferencias_custodia', []);
+    return getStored<TransferenciaCustodia[]>('st_transferencias_custodia', [], true);
   },
   async addTransferenciaCustodia(
     tr: Omit<TransferenciaCustodia, 'id' | 'criadoEm'>,
@@ -387,7 +572,38 @@ export const databaseService = {
     if (!Number.isFinite(tr.valor) || tr.valor <= 0) {
       throw new Error('Valor da transferência entre custódias deve ser maior que zero.');
     }
-    const list = await this.getTransferenciasCustodia();
+
+    const mes = (tr.data || '').slice(0, 7);
+    const [list, aberturas, prestacoes, closed, receitas, despesas] = await Promise.all([
+      this.getTransferenciasCustodia(),
+      this.getAberturas(),
+      this.getPrestacoes(),
+      this.getPeriodosEncerrados(tr.filialId),
+      this.getReceitas(),
+      this.getDespesas()
+    ]);
+
+    if (isCompetenciaFechada(mes, tr.filialId, closed, prestacoes)) {
+      throw new Error(
+        `Competência ${mes} já está encerrada/homologada pela Sede para ${tr.filialId}. Transferência bloqueada.`
+      );
+    }
+
+    const pos = calcularPosicaoFinanceiraSegregada({
+      filialId: tr.filialId,
+      mesReferencia: mes,
+      receitas,
+      despesas,
+      aberturas,
+      prestacoes,
+      transferenciasInternas: list
+    });
+    if (pos.bloqueioAbertura) {
+      throw new Error(
+        `Bloqueio de Custódia (Fail-Closed): Competência ${mes} de ${tr.filialId} sem certificado de abertura válido (${pos.motivoBloqueio || 'CERTIFICADO_AUSENTE'}).`
+      );
+    }
+
     const created: TransferenciaCustodia = {
       ...tr,
       id: `trc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -495,7 +711,7 @@ export const databaseService = {
 
   // PRESTAÇÕES DE CONTAS E HOMOLOGAÇÃO (LOTE 2)
   async getPrestacoes(requester?: User): Promise<PrestacaoContas[]> {
-    const all = getStored<PrestacaoContas[]>('st_prestacoes', initialPrestacoes);
+    const all = getStored<PrestacaoContas[]>('st_prestacoes', initialPrestacoes, true);
     if (requester && requester.filialId !== 'SEDE') {
       return all.filter(p => p.filialId === requester.filialId);
     }
@@ -568,6 +784,12 @@ export const databaseService = {
       prestacoes: list,
       transferenciasInternas: transferencias
     });
+
+    if (posicaoSnapshot.bloqueioAbertura) {
+      throw new Error(
+        `Submissão bloqueada: Competência ${params.mesReferencia} não possui abertura financeira ou certificado de saldo inicial homologado (${posicaoSnapshot.motivoBloqueio || 'CERTIFICADO_AUSENTE'}). O regulamento institucional veda prestação de contas com abertura pendente.`
+      );
+    }
 
     const hashIntegridade = gerarHashSnapshotDeterministico({
       filialId: params.filialId,
@@ -740,6 +962,12 @@ export const databaseService = {
       transferenciasInternas: transferencias
     });
 
+    if (posicaoFinal.bloqueioAbertura) {
+      throw new Error(
+        `Homologação bloqueada: Competência ${alvo.mesReferencia} não possui abertura financeira ou certificado de saldo inicial homologado (${posicaoFinal.motivoBloqueio || 'CERTIFICADO_AUSENTE'}). O regulamento institucional veda homologação com abertura pendente.`
+      );
+    }
+
     const versaoAtual = alvo.versao || 1;
     const hashFinal = gerarHashSnapshotDeterministico({
       filialId: alvo.filialId,
@@ -882,7 +1110,7 @@ export const databaseService = {
 
   // TRANSAÇÕES BANCÁRIAS
   async getTransacoesBancarias(): Promise<TransacaoBancaria[]> {
-    return getStored<TransacaoBancaria[]>('st_transacoes_bancarias', initialTransacoesBancarias);
+    return getStored<TransacaoBancaria[]>('st_transacoes_bancarias', initialTransacoesBancarias, true);
   },
   async updateTransacaoBancaria(
     id: string,
@@ -968,7 +1196,7 @@ export const databaseService = {
 
   // ABERTURAS
   async getAberturas(): Promise<AberturaFinanceiraUnidade[]> {
-    return getStored<AberturaFinanceiraUnidade[]>('st_aberturas_unidade', initialAberturas);
+    return getStored<AberturaFinanceiraUnidade[]>('st_aberturas_unidade', initialAberturas, true);
   },
   async saveAbertura(ab: AberturaFinanceiraUnidade): Promise<void> {
     const list = await this.getAberturas();
@@ -985,7 +1213,7 @@ export const databaseService = {
 
   // PERÍODOS ENCERRADOS
   async getPeriodosEncerrados(_filialId?: string): Promise<string[]> {
-    return getStored<string[]>('st_closed_months', []);
+    return getStored<string[]>('st_closed_months', [], true);
   },
   async savePeriodoEncerramento(
     filialId: string,
@@ -1010,17 +1238,20 @@ export const databaseService = {
   // SALDOS INICIAIS CERTIFICADOS
   async getSaldosIniciaisCertificados(): Promise<SaldoInicialCertificado[]> {
     const aberturas = await this.getAberturas();
-    return aberturas.map(ab => ({
-      id: ab.id,
-      filialId: ab.filialId,
-      competencia: ab.competencia || `${ab.anoExercicio || 2026}-01`,
-      saldoFisico: ab.saldoInicialFisico ?? (ab.saldoInicial || 0),
-      saldoBanco: ab.saldoInicialBanco ?? 0,
-      certificador: ab.certificador || 'Tesouraria Geral da Sede AD Brás PB',
-      dataCertificacao: ab.dataAbertura || '2026-11-01',
-      documentoRef: ab.documentoRef || 'Certidão de Abertura Financeira',
-      observacoes: ab.observacoes
-    }));
+    return aberturas
+      .map(ab => ({ ab, cert: validarCertificadoAbertura(ab) }))
+      .filter(({ cert }) => cert.valido)
+      .map(({ ab, cert }) => ({
+        id: ab.id,
+        filialId: ab.filialId,
+        competencia: ab.competencia || `${ab.anoExercicio || 2026}-01`,
+        saldoFisico: cert.saldoFisico,
+        saldoBanco: cert.saldoBanco,
+        certificador: (ab.certificador || '').trim(),
+        dataCertificacao: ab.dataAbertura || `${ab.competencia || '2026-11'}-01`,
+        documentoRef: cert.origemSaldoInicial,
+        observacoes: ab.observacoes
+      }));
   },
 
   // USUÁRIOS, CONVITES E AUTENTICAÇÃO (LOTE 3 — PERSISTÊNCIA & FAIL-CLOSED)

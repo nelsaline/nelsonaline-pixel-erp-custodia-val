@@ -1,8 +1,11 @@
+import { readSafeStorage, writeSafeStorage, rawStorageGet, rawStorageSet } from '../utils/safeStorage';
+
 export interface SyncStatus {
   state: 'ONLINE' | 'CONTINGENCY_TEST' | 'OFFLINE_REAL';
   pendingQueueCount: number;
   isSyncing: boolean;
   formattedLastSuccessfulSync: string;
+  storageError?: string;
 }
 
 class SyncService {
@@ -10,14 +13,21 @@ class SyncService {
   private isSyncing = false;
   private isSimulatedOffline = false;
   private lastSync = new Date().toLocaleTimeString('pt-BR');
+  private storageError: string | undefined;
 
   constructor() {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('st_sync_queue');
-      if (saved) {
-        try { this.pendingQueue = JSON.parse(saved); } catch {}
+      const queueRes = readSafeStorage<any[]>('st_sync_queue', Array.isArray);
+      if (queueRes.status === 'FOUND') {
+        this.pendingQueue = queueRes.data;
+      } else if (queueRes.status === 'ERROR') {
+        this.storageError = queueRes.message;
+        console.error('[SYNC_SERVICE_INTEGRITY_ERROR]', queueRes.message);
       }
-      this.isSimulatedOffline = localStorage.getItem('st_pwa_simulated_offline') === 'true';
+      const simRes = rawStorageGet('st_pwa_simulated_offline');
+      if (simRes.ok) {
+        this.isSimulatedOffline = simRes.value === 'true';
+      }
     }
   }
 
@@ -26,16 +36,25 @@ class SyncService {
   }
 
   async enqueueOfflineItem(type: string, item: any): Promise<void> {
-    this.pendingQueue.push({ type, item, timestamp: new Date().toISOString() });
+    const nextQueue = [...this.pendingQueue, { type, item, timestamp: new Date().toISOString() }];
     if (typeof window !== 'undefined') {
-      localStorage.setItem('st_sync_queue', JSON.stringify(this.pendingQueue));
+      const writeRes = writeSafeStorage('st_sync_queue', nextQueue);
+      if (writeRes.ok === false) {
+        this.storageError = writeRes.message;
+        throw new Error(`[SYNC_QUEUE_WRITE_ERROR] ${writeRes.message}`);
+      }
     }
+    this.pendingQueue = nextQueue;
   }
 
-  setSimulatedOffline(value: boolean, user?: any, filialId?: string): void {
+  setSimulatedOffline(value: boolean, _user?: any, _filialId?: string): void {
     this.isSimulatedOffline = value;
     if (typeof window !== 'undefined') {
-      localStorage.setItem('st_pwa_simulated_offline', String(value));
+      const res = rawStorageSet('st_pwa_simulated_offline', String(value));
+      if (res.ok === false) {
+        this.storageError = res.message;
+        throw new Error(`[SYNC_OFFLINE_FLAG_ERROR] ${res.message}`);
+      }
     }
   }
 
@@ -52,19 +71,24 @@ class SyncService {
       state,
       pendingQueueCount: this.pendingQueue.length,
       isSyncing: this.isSyncing,
-      formattedLastSuccessfulSync: this.lastSync
+      formattedLastSuccessfulSync: this.lastSync,
+      storageError: this.storageError
     };
   }
 
-  async triggerSync(user?: any, filialId?: string): Promise<void> {
+  async triggerSync(_user?: any, _filialId?: string): Promise<void> {
     if (this.isSyncing) return;
     this.isSyncing = true;
     try {
       await new Promise(r => setTimeout(r, 600));
-      this.pendingQueue = [];
       if (typeof window !== 'undefined') {
-        localStorage.setItem('st_sync_queue', JSON.stringify([]));
+        const res = writeSafeStorage('st_sync_queue', []);
+        if (res.ok === false) {
+          this.storageError = res.message;
+          throw new Error(`[SYNC_FLUSH_ERROR] ${res.message}`);
+        }
       }
+      this.pendingQueue = [];
       this.lastSync = new Date().toLocaleTimeString('pt-BR');
     } finally {
       this.isSyncing = false;

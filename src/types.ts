@@ -38,6 +38,12 @@ export interface Receita {
   retificadoEm?: string;
   retificadoPor?: string;
   sessaoCultoKey?: string;
+  isIsentaRepasse?: boolean;
+  isencaoAutorizadaPor?: string;
+  isencaoAutorizadaPorUid?: string;
+  isencaoAutorizadaPorRole?: UserRole;
+  motivoIsencao?: string;
+  documentoRefIsencao?: string;
 }
 
 export interface Despesa {
@@ -258,6 +264,7 @@ export interface PosicaoFinanceiraSegregada {
   totalEntradasAtivas: number;
   saidasFisico: number;
   saidasBanco: number;
+  saidasPendentes?: number;
   totalSaidas: number;
   saldoAtualFisico: number;
   saldoAtualBanco: number;
@@ -280,6 +287,8 @@ export interface PosicaoFinanceiraSegregada {
   transferenciasInternasEntradaBanco?: number;
   transferenciasInternasSaidaBanco?: number;
   origemSaldoInicial?: string;
+  bloqueioAbertura?: boolean;
+  motivoBloqueio?: string;
 }
 
 export interface ValidacaoCustodiaResult {

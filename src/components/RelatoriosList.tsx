@@ -147,7 +147,7 @@ export default function RelatoriosList({
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Balancete Financeiro Segregado • {filialAlvo?.name || filialAlvoId} • Competência {selectedMes}
           </p>
-          <div className="flex items-center justify-center gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
             <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 ${
               fechada
                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
@@ -156,6 +156,11 @@ export default function RelatoriosList({
               {fechada && <Lock className="h-3 w-3" />}
               {fechada ? 'Competência Homologada e Selada' : 'Competência Em Aberto'}
             </span>
+            {posicao.bloqueioAbertura && (
+              <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 inline-flex items-center gap-1">
+                <Lock className="h-3 w-3" /> Abertura Bloqueada ({posicao.motivoBloqueio || 'CERTIFICADO_AUSENTE'})
+              </span>
+            )}
             {prestacaoMes?.hashIntegridade && (
               <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 inline-flex items-center gap-1">
                 <Hash className="h-3 w-3" /> {prestacaoMes.hashIntegridade}

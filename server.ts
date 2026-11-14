@@ -3293,10 +3293,65 @@ app.post("/api/lancamentos/receita", async (req, res) => {
   }
 
   const receitaId = receita.id || `rec_ssot_${crypto.randomBytes(6).toString("hex")}`;
+  const normForma = String(receita.formaPagamento || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+  let meioDerivado = "PENDENTE_CONCILIACAO";
+  if (receita.meioFinanceiro === "CAIXA_FISICO" || receita.meioFinanceiro === "CONTA_BANCARIA" || receita.meioFinanceiro === "PENDENTE_CONCILIACAO") {
+    meioDerivado = receita.meioFinanceiro;
+  } else if (normForma.includes("MISTO")) {
+    meioDerivado = "PENDENTE_CONCILIACAO";
+  } else if (normForma.includes("DINHEIRO") || normForma.includes("ESPECIE")) {
+    meioDerivado = "CAIXA_FISICO";
+  } else if (
+    normForma.includes("PIX") ||
+    normForma.includes("TRANSFERENCIA") ||
+    normForma.includes("TED") ||
+    normForma.includes("DOC") ||
+    normForma.includes("BOLETO") ||
+    normForma.includes("CARTAO")
+  ) {
+    meioDerivado = "CONTA_BANCARIA";
+  }
+
+  let isIsentaRepasse = Boolean(receita.isIsentaRepasse);
+  let isencaoAutorizadaPor = receita.isencaoAutorizadaPor ? String(receita.isencaoAutorizadaPor).trim() : undefined;
+  let isencaoAutorizadaPorUid: string | undefined = isIsentaRepasse ? requester.id : undefined;
+  let isencaoAutorizadaPorRole: string | undefined = isIsentaRepasse ? requester.role : undefined;
+  let motivoIsencao = receita.motivoIsencao ? String(receita.motivoIsencao).trim() : undefined;
+  let documentoRefIsencao = receita.documentoRefIsencao ? String(receita.documentoRefIsencao).trim() : undefined;
+  let isencaoRejeitadaMotivo: string | undefined;
+
+  if (isIsentaRepasse) {
+    if (!isencaoAutorizadaPor || isencaoAutorizadaPor.length < 3) {
+      isencaoRejeitadaMotivo = "Autorizador institucional obrigatório ausente.";
+    } else if (!motivoIsencao || motivoIsencao.length < 5) {
+      isencaoRejeitadaMotivo = "Motivo formal da isenção obrigatório.";
+    } else if (!documentoRefIsencao || documentoRefIsencao.length < 3) {
+      isencaoRejeitadaMotivo = "Referência documental (ata/resolução/convênio) obrigatória.";
+    }
+    if (isencaoRejeitadaMotivo) {
+      isIsentaRepasse = false;
+      isencaoAutorizadaPor = undefined;
+      isencaoAutorizadaPorUid = undefined;
+      isencaoAutorizadaPorRole = undefined;
+      motivoIsencao = undefined;
+      documentoRefIsencao = undefined;
+    }
+  }
+
   const persistedReceita = {
     ...receita,
     id: receitaId,
     valor: valorNum,
+    meioFinanceiro: meioDerivado,
+    isIsentaRepasse,
+    isencaoAutorizadaPor,
+    isencaoAutorizadaPorUid,
+    isencaoAutorizadaPorRole,
+    motivoIsencao,
+    documentoRefIsencao,
     registradoPorUid: requester.id,
     registradoPor: requester.email,
   };
@@ -3317,8 +3372,8 @@ app.post("/api/lancamentos/receita", async (req, res) => {
         data: receita.data,
         categoria: receita.categoria || "Dízimos",
         valor: valorNum,
-        forma_pagamento: receita.formaPagamento || "PIX",
-        meio_financeiro: receita.meioFinanceiro || "CONTA_BANCARIA",
+        forma_pagamento: receita.formaPagamento || "Misto / A Definir",
+        meio_financeiro: meioDerivado,
         descricao: receita.descricao || "",
         registrado_por_uid: requester.id,
         registrado_por: requester.email,
@@ -3335,6 +3390,24 @@ app.post("/api/lancamentos/receita", async (req, res) => {
       error: `Exceção ao gravar receita no SSOT: ${err?.message || err}`,
       ssotPersisted: false,
     });
+  }
+
+  if (isencaoRejeitadaMotivo) {
+    appendAuditLog(
+      requester.email,
+      requester.role,
+      receita.filialId,
+      `[BACKEND RECEITA - ISENÇÃO REJEITADA] Flag isIsentaRepasse removida em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}): ${isencaoRejeitadaMotivo}`,
+      ip
+    );
+  } else if (isIsentaRepasse) {
+    appendAuditLog(
+      requester.email,
+      requester.role,
+      receita.filialId,
+      `[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}) isentada por ${isencaoAutorizadaPor} (${requester.email}). Doc: ${documentoRefIsencao} | Motivo: ${motivoIsencao}`,
+      ip
+    );
   }
 
   appendAuditLog(

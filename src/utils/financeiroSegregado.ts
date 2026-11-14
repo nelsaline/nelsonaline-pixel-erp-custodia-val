@@ -6,8 +6,10 @@ import {
   PrestacaoContas,
   TransferenciaCustodia,
   PosicaoFinanceiraSegregada,
-  ValidacaoCustodiaResult
+  ValidacaoCustodiaResult,
+  User
 } from '../types';
+import { isSedeTreasuryUser } from '../lib/permissions';
 
 export function round2(n: number): number {
   return Math.round(((Number.isFinite(n) ? n : 0) + Number.EPSILON) * 100) / 100;
@@ -63,31 +65,113 @@ function normalizarTexto(str: string): string {
   return (str || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase();
+    .toUpperCase()
+    .trim();
 }
 
-export function isReceitaIsentaRepasse(categoria?: string, descricao?: string): boolean {
+export const CATEGORIAS_ISENTAS_REPASSE_OFICIAIS = [
+  'CONSTRUCAO',
+  'CONSTRUCAO DO TEMPLO',
+  'CAMPANHA DE CONSTRUCAO',
+  'CAMPANHAS E CONSTRUCAO',
+  'CAMPANHA',
+  'CAMPANHAS',
+  'OFERTA DE CAMPANHA',
+  'REFORMA',
+  'REFORMA DO TEMPLO',
+  'CONSTRUCAO / REFORMA',
+  'MISSOES',
+  'MISSOES / SEMAD',
+  'OFERTA DE MISSOES',
+  'OFERTA MISSIONARIA',
+  'CIBE',
+  'CIBE ESTADUAL',
+  'DEPARTAMENTO FEMININO (CIBE)',
+  'UMADBRAS',
+  'UMADBRAS JOVEM',
+  'DEPARTAMENTO DE JOVENS (UMADBRAS)',
+  'UVADBRAS',
+  'DEPARTAMENTO DE VAROES (UVADBRAS)',
+  'KIDS',
+  'KIDS DEPARTMENT',
+  'DEPARTAMENTO INFANTIL (KIDS)',
+  'EBD',
+  'ESCOLA BIBLICA DOMINICAL',
+  'ESCOLA DOMINICAL EBD',
+  'ESCOLA BIBLICA DOMINICAL (EBD)',
+  'ACAO SOCIAL',
+  'ACAO SOCIAL INVERNO',
+  'ACAO SOCIAL / SOCORRO AOS NECESSITADOS',
+  'FUNDO DE SOCORRO',
+  'SOCORRO',
+  'SUPRIMENTO',
+  'SUPRIMENTO PASTORAL'
+];
+
+export interface ValidacaoIsencaoRepasseResult {
+  autorizada: boolean;
+  motivoRecusa?: string;
+}
+
+const ROLES_AUTORIZADORES_ISENCAO = new Set(['TESOUREIRO', 'SEGUNDO_TESOUREIRO', 'PASTOR']);
+
+export function validarAutorizacaoIsencaoRepasse(
+  receita?: Partial<Receita>,
+  actor?: User
+): ValidacaoIsencaoRepasseResult {
+  if (!receita || receita.isIsentaRepasse !== true) {
+    return { autorizada: false, motivoRecusa: 'Flag isIsentaRepasse não solicitada.' };
+  }
+
+  if (actor && !isSedeTreasuryUser(actor)) {
+    return {
+      autorizada: false,
+      motivoRecusa: 'Permissão negada: apenas a Tesouraria da Sede pode conceder isenção excepcional de repasse.'
+    };
+  }
+
+  const autorizador = (receita.isencaoAutorizadaPor || '').trim();
+  const motivo = (receita.motivoIsencao || '').trim();
+  const documentoRef = (receita.documentoRefIsencao || '').trim();
+
+  if (autorizador.length < 3) {
+    return { autorizada: false, motivoRecusa: 'Autorizador institucional obrigatório ausente.' };
+  }
+  if (motivo.length < 5) {
+    return { autorizada: false, motivoRecusa: 'Motivo formal e auditável da isenção é obrigatório.' };
+  }
+  if (documentoRef.length < 3) {
+    return { autorizada: false, motivoRecusa: 'Referência documental (ata/resolução/convênio) é obrigatória.' };
+  }
+  if (
+    receita.isencaoAutorizadaPorRole &&
+    !ROLES_AUTORIZADORES_ISENCAO.has(receita.isencaoAutorizadaPorRole)
+  ) {
+    return {
+      autorizada: false,
+      motivoRecusa: `Perfil autorizador sem alçada institucional (${receita.isencaoAutorizadaPorRole}).`
+    };
+  }
+
+  return { autorizada: true };
+}
+
+export function isReceitaIsentaRepasse(categoria?: string, _descricao?: string, receita?: Receita): boolean {
   const cat = normalizarTexto(categoria || '');
-  const desc = normalizarTexto(descricao || '');
 
-  // Categorias regimentais isentas de repasse de 30% à Sede (permanecem 100% na congregação)
-  const termosIsentos = [
-    'CONSTRUCAO',
-    'CAMPANHA',
-    'REFORMA',
-    'MISSOES',
-    'MISSIONARIA',
-    'CIBE',
-    'UMADBRAS',
-    'KIDS',
-    'UVADBRAS',
-    'EBD',
-    'ACAO SOCIAL',
-    'SOCORRO',
-    'SUPRIMENTO'
-  ];
+  // 1. Verificação estruturada exata contra o rol oficial de categorias isentas
+  // (VENDAS / CANTINA e EVENTOS / CANTINA foram removidas: exigem autorização institucional explícita)
+  if (CATEGORIAS_ISENTAS_REPASSE_OFICIAIS.includes(cat)) {
+    return true;
+  }
 
-  return termosIsentos.some(termo => cat.includes(termo) || desc.includes(termo));
+  // 2. Exceção por flag explícita só é aceita com governança completa (autorizador, papel, motivo e documentoRef)
+  if (receita && receita.isIsentaRepasse === true) {
+    return validarAutorizacaoIsencaoRepasse(receita).autorizada;
+  }
+
+  // Descrição textual avulsa jamais confere poder isentivo (eliminação rigorosa de correspondência parcial)
+  return false;
 }
 
 export function isCompetenciaFechada(
@@ -118,13 +202,130 @@ export interface SegregacaoFinanceira {
   totalAtivo: number;
 }
 
+const STATUS_CONTABIL_INATIVO = new Set([
+  'RETIFICADO',
+  'ESTORNO',
+  'ESTORNADO',
+  'CANCELADO',
+  'COMPENSATORIO'
+]);
+
+export function isRegistroContabilAtivo(item: {
+  cancelado?: boolean;
+  statusContabil?: string;
+  valor?: number;
+}): boolean {
+  if (item.cancelado) return false;
+  if (STATUS_CONTABIL_INATIVO.has(normalizarTexto(item.statusContabil || ''))) {
+    return false;
+  }
+  if (!Number.isFinite(item.valor) || (item.valor as number) <= 0) {
+    return false;
+  }
+  return true;
+}
+
+export interface ValidacaoCertificadoAberturaResult {
+  valido: boolean;
+  saldoFisico: number;
+  saldoBanco: number;
+  origemSaldoInicial: string;
+  motivoBloqueio?: string;
+}
+
+export function validarCertificadoAbertura(
+  abertura?: AberturaFinanceiraUnidade | null
+): ValidacaoCertificadoAberturaResult {
+  if (!abertura) {
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'CERTIFICADO_AUSENTE_BLOQUEADO',
+      motivoBloqueio: 'CERTIFICADO_AUSENTE'
+    };
+  }
+
+  const temComposicaoExplicita =
+    typeof abertura.saldoInicialFisico === 'number' &&
+    Number.isFinite(abertura.saldoInicialFisico) &&
+    typeof abertura.saldoInicialBanco === 'number' &&
+    Number.isFinite(abertura.saldoInicialBanco);
+
+  if (!temComposicaoExplicita) {
+    // Regra estrita Frente A: saldo agregado (mesmo igual a zero) NÃO comprova Caixa=0 e Banco=0 sem composição explícita
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'COMPOSICAO_AUSENTE_BLOQUEADO',
+      motivoBloqueio: 'COMPOSICAO_CAIXA_BANCO_AUSENTE'
+    };
+  }
+
+  const saldoFisico = round2(abertura.saldoInicialFisico!);
+  const saldoBanco = round2(abertura.saldoInicialBanco!);
+
+  if (saldoFisico < 0 || saldoBanco < 0) {
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'CERTIFICADO_INVALIDO_BLOQUEADO',
+      motivoBloqueio: 'SALDO_INICIAL_NEGATIVO'
+    };
+  }
+
+  if (typeof abertura.saldoInicial === 'number' && Number.isFinite(abertura.saldoInicial)) {
+    const somaComposicao = round2(saldoFisico + saldoBanco);
+    const totalDeclarado = round2(abertura.saldoInicial);
+    if (Math.abs(somaComposicao - totalDeclarado) > 0.01) {
+      return {
+        valido: false,
+        saldoFisico: 0,
+        saldoBanco: 0,
+        origemSaldoInicial: 'CERTIFICADO_DIVERGENTE_BLOQUEADO',
+        motivoBloqueio: 'DIVERGENCIA_COMPOSICAO_CERTIFICADO'
+      };
+    }
+  }
+
+  const docRefNorm = normalizarTexto(abertura.documentoRef || '');
+  const certNorm = normalizarTexto(abertura.certificador || '');
+  const certificadorExplicitamenteInvalido =
+    abertura.certificador !== undefined &&
+    (!certNorm || certNorm.includes('PENDENTE') || certNorm.includes('PROVISORIO'));
+
+  if (
+    !docRefNorm ||
+    docRefNorm.includes('PENDENTE') ||
+    docRefNorm.includes('PROVISORIO') ||
+    certificadorExplicitamenteInvalido
+  ) {
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'CERTIFICADO_SEM_HOMOLOGACAO_BLOQUEADO',
+      motivoBloqueio: 'CERTIFICADO_SEM_HOMOLOGACAO_FORMAL'
+    };
+  }
+
+  return {
+    valido: true,
+    saldoFisico,
+    saldoBanco,
+    origemSaldoInicial: (abertura.documentoRef || '').trim()
+  };
+}
+
 export function segregarReceitas(
   receitas: Receita[],
   filialId?: string,
   mesReferencia?: string
 ): SegregacaoFinanceira {
   const ativas = receitas.filter(r => {
-    if (r.cancelado || r.statusContabil === 'RETIFICADO') return false;
+    if (!isRegistroContabilAtivo(r)) return false;
     if (filialId && filialId !== 'all' && r.filialId !== filialId) return false;
     if (mesReferencia && !(r.data || '').startsWith(mesReferencia)) return false;
     return true;
@@ -194,56 +395,117 @@ export function calcularPosicaoFinanceiraSegregada(params: {
   let saldoInicialFisico = 0;
   let saldoInicialBanco = 0;
   let origemSaldoInicial = 'Abertura Inicial';
+  let bloqueioAbertura = false;
+  let motivoBloqueio: string | undefined = undefined;
 
-  const aberturaExata = aberturas.find(
-    a => a.filialId === filialId && a.competencia === mesReferencia
-  );
-  const aberturaLegada = aberturas.find(
-    a =>
-      a.filialId === filialId &&
-      !a.competencia &&
-      mesReferencia.startsWith(String(a.anoExercicio || 2026))
-  );
-  const aberturaCorrespondente = aberturaExata || aberturaLegada;
-
-  if (aberturaCorrespondente) {
-    saldoInicialFisico = round2(
-      aberturaCorrespondente.saldoInicialFisico ?? (aberturaCorrespondente.saldoInicial || 0)
+  if (filialId === 'all') {
+    const unidadesDistintas = Array.from(
+      new Set([
+        ...aberturas.map(a => a.filialId),
+        ...receitas.map(r => r.filialId),
+        ...despesas.map(d => d.filialId),
+        ...transferenciasInternas.map(t => t.filialId)
+      ].filter(id => Boolean(id) && id !== 'all'))
     );
-    saldoInicialBanco = round2(aberturaCorrespondente.saldoInicialBanco ?? 0);
-    origemSaldoInicial = aberturaCorrespondente.documentoRef || 'Certidão de Abertura';
-  } else if (mesReferencia > '2026-11' && _visitedMonths.size < 24 && !_visitedMonths.has(mesReferencia)) {
-    const mesAnterior = getMesAnterior(mesReferencia);
-    if (mesAnterior) {
-      const nextVisited = new Set(_visitedMonths);
-      nextVisited.add(mesReferencia);
-      const posAnterior = calcularPosicaoFinanceiraSegregada({
-        filialId,
-        mesReferencia: mesAnterior,
-        receitas,
-        despesas,
-        aberturas,
-        prestacoes,
-        transferenciasInternas,
-        creditoAdiantamentoSolicitado: 0,
-        _visitedMonths: nextVisited
-      });
-      saldoInicialFisico = round2(posAnterior.saldoAtualFisico);
-      saldoInicialBanco = round2(posAnterior.saldoAtualBanco);
-      origemSaldoInicial = `Transporte ${mesAnterior}`;
+    if (unidadesDistintas.length === 0) {
+      bloqueioAbertura = true;
+      motivoBloqueio = 'CERTIFICADO_AUSENTE';
+      origemSaldoInicial = 'CERTIFICADO_AUSENTE_BLOQUEADO';
+    } else {
+      let algumaBloqueada = false;
+      for (const uid of unidadesDistintas) {
+        const posUnit = calcularPosicaoFinanceiraSegregada({
+          filialId: uid,
+          mesReferencia,
+          receitas: [],
+          despesas: [],
+          aberturas,
+          prestacoes,
+          transferenciasInternas: [],
+          creditoAdiantamentoSolicitado: 0,
+          _visitedMonths
+        });
+        saldoInicialFisico = round2(saldoInicialFisico + posUnit.saldoInicialFisico);
+        saldoInicialBanco = round2(saldoInicialBanco + posUnit.saldoInicialBanco);
+        if (posUnit.bloqueioAbertura) {
+          algumaBloqueada = true;
+        }
+      }
+      origemSaldoInicial = 'Consolidado Unidades';
+      bloqueioAbertura = algumaBloqueada;
+      if (algumaBloqueada) {
+        motivoBloqueio = 'UNIDADE_SEM_CERTIFICADO';
+      }
     }
   } else {
-    // Fail-closed estrito: ausência de certificado válido bloqueia o saldo inicial sem atribuição automática
-    saldoInicialFisico = 0;
-    saldoInicialBanco = 0;
-    origemSaldoInicial = 'CERTIFICADO_AUSENTE_BLOQUEADO';
+    const aberturaExata = aberturas.find(
+      a => a.filialId === filialId && a.competencia === mesReferencia
+    );
+    const aberturaLegada = aberturas.find(
+      a =>
+        a.filialId === filialId &&
+        !a.competencia &&
+        mesReferencia.startsWith(String(a.anoExercicio || 2026))
+    );
+    const aberturaCorrespondente = aberturaExata || aberturaLegada;
+
+    if (aberturaCorrespondente) {
+      const checkCert = validarCertificadoAbertura(aberturaCorrespondente);
+      if (checkCert.valido) {
+        saldoInicialFisico = checkCert.saldoFisico;
+        saldoInicialBanco = checkCert.saldoBanco;
+        origemSaldoInicial = checkCert.origemSaldoInicial;
+        bloqueioAbertura = false;
+      } else {
+        saldoInicialFisico = 0;
+        saldoInicialBanco = 0;
+        origemSaldoInicial = checkCert.origemSaldoInicial;
+        bloqueioAbertura = true;
+        motivoBloqueio = checkCert.motivoBloqueio;
+      }
+    } else if (mesReferencia > '2026-11' && _visitedMonths.size < 24 && !_visitedMonths.has(mesReferencia)) {
+      const mesAnterior = getMesAnterior(mesReferencia);
+      if (mesAnterior) {
+        const nextVisited = new Set(_visitedMonths);
+        nextVisited.add(mesReferencia);
+        const posAnterior = calcularPosicaoFinanceiraSegregada({
+          filialId,
+          mesReferencia: mesAnterior,
+          receitas,
+          despesas,
+          aberturas,
+          prestacoes,
+          transferenciasInternas,
+          creditoAdiantamentoSolicitado: 0,
+          _visitedMonths: nextVisited
+        });
+        if (posAnterior.bloqueioAbertura) {
+          saldoInicialFisico = 0;
+          saldoInicialBanco = 0;
+          origemSaldoInicial = posAnterior.origemSaldoInicial || 'CERTIFICADO_AUSENTE_BLOQUEADO';
+          bloqueioAbertura = true;
+          motivoBloqueio = posAnterior.motivoBloqueio || 'CERTIFICADO_AUSENTE';
+        } else {
+          saldoInicialFisico = round2(posAnterior.saldoAtualFisico);
+          saldoInicialBanco = round2(posAnterior.saldoAtualBanco);
+          origemSaldoInicial = `Transporte ${mesAnterior}`;
+          bloqueioAbertura = false;
+        }
+      }
+    } else {
+      // Fail-closed estrito: ausência de certificado válido bloqueia o saldo inicial com status explícito
+      saldoInicialFisico = 0;
+      saldoInicialBanco = 0;
+      origemSaldoInicial = 'CERTIFICADO_AUSENTE_BLOQUEADO';
+      bloqueioAbertura = true;
+      motivoBloqueio = 'CERTIFICADO_AUSENTE';
+    }
   }
 
-  // 2. Filtragem de Receitas Ativas (Exclui cancelados/retificados e outras filiais)
+  // 2. Filtragem de Receitas Ativas (Exclui cancelados/retificados/estornos/valores<=0 e outras filiais)
   const receitasMes = receitas.filter(
     r =>
-      !r.cancelado &&
-      r.statusContabil !== 'RETIFICADO' &&
+      isRegistroContabilAtivo(r) &&
       (filialId === 'all' || r.filialId === filialId) &&
       (r.data || '').startsWith(mesReferencia)
   );
@@ -264,7 +526,7 @@ export function calcularPosicaoFinanceiraSegregada(params: {
       entradasPendentes += r.valor;
     }
 
-    if (isReceitaIsentaRepasse(r.categoria, r.descricao)) {
+    if (isReceitaIsentaRepasse(r.categoria, r.descricao, r)) {
       receitasIsentasRepasse += r.valor;
     } else {
       baseCalculoRepasse += r.valor;
@@ -277,29 +539,44 @@ export function calcularPosicaoFinanceiraSegregada(params: {
   baseCalculoRepasse = round2(baseCalculoRepasse);
   receitasIsentasRepasse = round2(receitasIsentasRepasse);
 
-  // 3. Filtragem de Despesas Ativas do Mês
-  const despesasMes = despesas.filter(
-    d =>
-      !d.cancelado &&
-      d.statusContabil !== 'RETIFICADO' &&
-      (filialId === 'all' || d.filialId === filialId) &&
-      (d.data || '').startsWith(mesReferencia)
-  );
+  // 3. Filtragem de Despesas Ativas do Mês (Exclui cancelados, retificados e status não efetivados)
+  const STATUS_DESPESA_NAO_EFETIVADA = new Set([
+    'CANCELADO',
+    'CANCELADA',
+    'ESTORNADO',
+    'ESTORNADA',
+    'RECUSADO',
+    'RECUSADA',
+    'RASCUNHO',
+    'PENDENTE'
+  ]);
+  const despesasMes = despesas.filter(d => {
+    if (!isRegistroContabilAtivo(d)) return false;
+    if (STATUS_DESPESA_NAO_EFETIVADA.has(normalizarTexto(d.status || ''))) return false;
+    if (filialId !== 'all' && d.filialId !== filialId) return false;
+    if (!(d.data || '').startsWith(mesReferencia)) return false;
+    return true;
+  });
 
   let saidasFisico = 0;
   let saidasBanco = 0;
+  let saidasPendentes = 0;
 
   for (const d of despesasMes) {
     const meio = d.meioFinanceiro || sugerirMeioFinanceiro(d.formaPagamento);
     if (meio === 'CAIXA_FISICO') {
       saidasFisico += d.valor;
-    } else {
+    } else if (meio === 'CONTA_BANCARIA') {
       saidasBanco += d.valor;
+    } else {
+      // Fail-closed: despesa sem origem financeira definida nunca debita Banco/PIX nem Caixa Físico
+      saidasPendentes += d.valor;
     }
   }
 
   saidasFisico = round2(saidasFisico);
   saidasBanco = round2(saidasBanco);
+  saidasPendentes = round2(saidasPendentes);
 
   // 4. Transferências Internas Neutras entre Custódias (não alteram receita/despesa/repasse)
   const transferenciasMes = transferenciasInternas.filter(
@@ -370,8 +647,7 @@ export function calcularPosicaoFinanceiraSegregada(params: {
   const adiantamentosReais = despesas
     .filter(
       d =>
-        !d.cancelado &&
-        d.statusContabil !== 'RETIFICADO' &&
+        isRegistroContabilAtivo(d) &&
         (filialId === 'all' || d.filialId === filialId) &&
         (d.data || '').slice(0, 7) <= mesReferencia &&
         d.tipoRepasse === 'ADIANTAMENTO'
@@ -417,6 +693,7 @@ export function calcularPosicaoFinanceiraSegregada(params: {
     totalEntradasAtivas: round2(entradasFisico + entradasBanco + entradasPendentes),
     saidasFisico,
     saidasBanco,
+    saidasPendentes,
     totalSaidas: round2(saidasFisico + saidasBanco),
     saldoAtualFisico,
     saldoAtualBanco,
@@ -436,7 +713,9 @@ export function calcularPosicaoFinanceiraSegregada(params: {
     transferenciasInternasSaidaFisico: transfSaidaFisico,
     transferenciasInternasEntradaBanco: transfEntradaBanco,
     transferenciasInternasSaidaBanco: transfSaidaBanco,
-    origemSaldoInicial
+    origemSaldoInicial,
+    bloqueioAbertura,
+    motivoBloqueio
   };
 }
 
@@ -461,6 +740,17 @@ export function validarDisponibilidadeCustodia(
       diferenca: 0,
       meio,
       mensagem: 'Bloqueio de Custódia: Valor informado inválido para movimentação financeira.'
+    };
+  }
+
+  if (posicao.bloqueioAbertura) {
+    return {
+      permitido: false,
+      saldoDisponivel: 0,
+      valorSolicitado: valSolicitado,
+      diferenca: round2(-valSolicitado),
+      meio,
+      mensagem: `Bloqueio de Custódia (Fail-Closed): Competência sem certificado de abertura válido/homologado (${posicao.motivoBloqueio || 'CERTIFICADO_AUSENTE'}). Operações financeiras dependentes estão bloqueadas.`
     };
   }
 
@@ -535,6 +825,10 @@ export function gerarAberturaTransporteMensal(
   posicaoAtual: PosicaoFinanceiraSegregada,
   certificador: string
 ): AberturaFinanceiraUnidade | null {
+  if (posicaoAtual.bloqueioAbertura || !(certificador || '').trim()) {
+    // Fail-closed estrito: competência com abertura bloqueada/não certificada não pode gerar transporte M -> M+1
+    return null;
+  }
   const proximaCompetencia = getProximoMes(posicaoAtual.mesReferencia);
   if (!proximaCompetencia) return null;
   const anoExercicio = Number(proximaCompetencia.slice(0, 4));

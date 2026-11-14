@@ -135,6 +135,19 @@ export const initialAberturas: AberturaFinanceiraUnidade[] = [
     certificador: 'Tesouraria Geral da Sede AD Brás PB',
     documentoRef: 'Livro-Caixa Físico Outubro/2026 Homologado',
     observacoes: 'Saldo inicial auditado e certificado referente ao remanescente do livro-caixa físico em 31/10/2026.'
+  },
+  {
+    id: 'ab_sede_2026_11',
+    filialId: 'SEDE',
+    anoExercicio: 2026,
+    competencia: '2026-11',
+    dataAbertura: '2026-11-01',
+    saldoInicial: 0.00,
+    saldoInicialFisico: 0.00,
+    saldoInicialBanco: 0.00,
+    certificador: 'Tesouraria Geral da Sede AD Brás PB',
+    documentoRef: 'Certidão Oficial de Abertura Sede Novembro/2026',
+    observacoes: 'Abertura do exercício contábil da congregação Sede.'
   }
 ];
 

@@ -83,6 +83,27 @@ import ChangePasswordModal from './components/ChangePasswordModal';
 import ConfiguracoesInstitucional from './components/ConfiguracoesInstitucional';
 import { ConfiguracaoInstitucional } from './config/institucional';
 import { useCompetencia } from './context/CompetenciaContext';
+import { readSafeStorage } from './utils/safeStorage';
+
+function lerEstadoFinanceiroInicial<T>(
+  key: string,
+  labFallback: T,
+  onError: (msg: string) => void
+): T {
+  const res = readSafeStorage<T>(key);
+  if (res.status === 'FOUND') {
+    return res.data;
+  }
+  if (res.status === 'ERROR') {
+    onError(res.message);
+    return (Array.isArray(labFallback) ? [] : labFallback) as T;
+  }
+  const isProd = typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.PROD);
+  if (isProd && Array.isArray(labFallback)) {
+    return [] as unknown as T;
+  }
+  return labFallback;
+}
 
 export default function App() {
   const { sincronizarCompetenciaUnidade } = useCompetencia();
@@ -140,31 +161,23 @@ export default function App() {
     }
   };
 
+  const [storageIntegrityError, setStorageIntegrityError] = useState<string | null>(null);
+
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('st_current_user');
-    return saved ? JSON.parse(saved) : null;
+    const res = readSafeStorage<User>('st_current_user');
+    return res.status === 'FOUND' ? res.data : null;
   });
 
   const [currentFilial, setCurrentFilial] = useState<Filial>(() => {
-    const savedUserRaw = localStorage.getItem('st_current_user');
-    if (savedUserRaw) {
-      try {
-        const parsedUser = JSON.parse(savedUserRaw) as User;
-        if (parsedUser?.filialId && parsedUser.filialId !== 'SEDE') {
-          const forced = listFiliais.find(f => f.id === parsedUser.filialId);
-          if (forced) return forced;
-        }
-      } catch {}
+    const userRes = readSafeStorage<User>('st_current_user');
+    if (userRes.status === 'FOUND' && userRes.data?.filialId && userRes.data.filialId !== 'SEDE') {
+      const forced = listFiliais.find(f => f.id === userRes.data.filialId);
+      if (forced) return forced;
     }
-    const saved = localStorage.getItem('st_current_filial');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        const aligned = listFiliais.find(f => f.id === parsed.id);
-        if (aligned) return aligned;
-      } catch (e) {
-        console.error('Erro ao ler filial do cache, resetando para padrão:', e);
-      }
+    const filialRes = readSafeStorage<Filial>('st_current_filial');
+    if (filialRes.status === 'FOUND' && filialRes.data?.id) {
+      const aligned = listFiliais.find(f => f.id === filialRes.data.id);
+      if (aligned) return aligned;
     }
     return listFiliais[0];
   });
@@ -237,13 +250,11 @@ export default function App() {
   const [isResettingPassword, setIsResettingPassword] = useState<boolean>(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState<boolean>(false);
 
-  const [receitas, setReceitas] = useState<Receita[]>(() => {
-    const saved = localStorage.getItem('st_receitas');
-    if (saved) {
-      try { return JSON.parse(saved); } catch {}
-    }
-    return initialReceitas;
-  });
+  const [receitas, setReceitas] = useState<Receita[]>(() =>
+    lerEstadoFinanceiroInicial<Receita[]>('st_receitas', initialReceitas, (msg) =>
+      setStorageIntegrityError(prev => prev || msg)
+    )
+  );
 
   // Função centralizada para reconciliação de dados canônicos
   const reconciliarDespesasCanonicas = (listaBase: Despesa[]): Despesa[] => {
@@ -251,8 +262,9 @@ export default function App() {
   };
 
   const [despesas, setDespesas] = useState<Despesa[]>(() => {
-    const saved = localStorage.getItem('st_despesas');
-    const rawList: Despesa[] = saved ? (() => { try { return JSON.parse(saved); } catch { return []; } })() : [...initialDespesas];
+    const rawList = lerEstadoFinanceiroInicial<Despesa[]>('st_despesas', [...initialDespesas], (msg) =>
+      setStorageIntegrityError(prev => prev || msg)
+    );
     const list = reconciliarDespesasCanonicas(rawList);
 
     return list.map(d => {
@@ -280,81 +292,71 @@ export default function App() {
   });
 
   const [contasPagar, setContasPagar] = useState<ContaPagar[]>(() => {
-    const saved = localStorage.getItem('st_contas_pagar');
-    if (saved) {
-      try { return JSON.parse(saved); } catch {}
+    const res = readSafeStorage<ContaPagar[]>('st_contas_pagar', Array.isArray);
+    if (res.status === 'FOUND') return res.data;
+    if (res.status === 'ERROR') {
+      setStorageIntegrityError(prev => prev || res.message);
+      return [];
     }
     return initialContasPagar;
   });
 
   const [dizimistas, setDizimistas] = useState<Dizimista[]>(() => {
-    const saved = localStorage.getItem('st_dizimistas');
-    if (saved) {
-      try {
-        const parsed: Dizimista[] = JSON.parse(saved);
-        if (parsed && parsed.length > 0) return parsed;
-      } catch {}
+    const res = readSafeStorage<Dizimista[]>('st_dizimistas', Array.isArray);
+    if (res.status === 'FOUND') return res.data;
+    if (res.status === 'ERROR') {
+      setStorageIntegrityError(prev => prev || res.message);
+      return [];
     }
     return initialDizimistas;
   });
 
   useEffect(() => {
-    localStorage.setItem('st_dizimistas', JSON.stringify(dizimistas));
+    try {
+      localStorage.setItem('st_dizimistas', JSON.stringify(dizimistas));
+    } catch (err: any) {
+      setStorageIntegrityError(err?.message || 'Erro ao gravar st_dizimistas no armazenamento local.');
+    }
   }, [dizimistas]);
 
-  const [prestacoes, setPrestacoes] = useState<PrestacaoContas[]>(() => {
-    const saved = localStorage.getItem('st_prestacoes');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch {}
-    }
-    return initialPrestacoes;
-  });
+  const [prestacoes, setPrestacoes] = useState<PrestacaoContas[]>(() =>
+    lerEstadoFinanceiroInicial<PrestacaoContas[]>('st_prestacoes', initialPrestacoes, (msg) =>
+      setStorageIntegrityError(prev => prev || msg)
+    )
+  );
 
   const [auditoriaLogs, setAuditoriaLogs] = useState<AuditoriaLog[]>(() => {
-    const saved = localStorage.getItem('st_auditoria_logs');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {}
+    const res = readSafeStorage<AuditoriaLog[]>('st_auditoria_logs', Array.isArray);
+    if (res.status === 'FOUND') return res.data;
+    if (res.status === 'ERROR') {
+      setStorageIntegrityError(prev => prev || res.message);
+      return [];
     }
     return initialAuditoriaLogs;
   });
 
   const [orcamentos, setOrcamentos] = useState<OrcamentoAnual[]>(() => {
-    const saved = localStorage.getItem('st_orcamentos_anual');
-    if (saved !== null) {
-      try {
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed : [];
-      } catch {
-        return [];
-      }
+    const res = readSafeStorage<OrcamentoAnual[]>('st_orcamentos_anual', Array.isArray);
+    if (res.status === 'FOUND') return res.data;
+    if (res.status === 'ERROR') {
+      setStorageIntegrityError(prev => prev || res.message);
+      return [];
     }
     return initialOrcamentos;
   });
 
-  const [transacoesBancarias, setTransacoesBancarias] = useState<TransacaoBancaria[]>(() => {
-    const saved = localStorage.getItem('st_transacoes_bancarias');
-    if (saved !== null) {
-      try {
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed : [];
-      } catch {
-        return [];
-      }
-    }
-    return initialTransacoesBancarias;
-  });
+  const [transacoesBancarias, setTransacoesBancarias] = useState<TransacaoBancaria[]>(() =>
+    lerEstadoFinanceiroInicial<TransacaoBancaria[]>('st_transacoes_bancarias', initialTransacoesBancarias, (msg) =>
+      setStorageIntegrityError(prev => prev || msg)
+    )
+  );
 
   const [patrimonios, setPatrimonios] = useState<Patrimonio[]>(() => {
-    const saved = localStorage.getItem('st_patrimonios');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {}
+    const res = readSafeStorage<Patrimonio[]>('st_patrimonios', Array.isArray);
+    if (res.status === 'FOUND') return res.data;
+    if (res.status === 'ERROR') {
+      setStorageIntegrityError(prev => prev || res.message);
+      return [];
     }
     return initialPatrimonios;
   });
@@ -363,62 +365,53 @@ export default function App() {
   const [isHydratingDizimistas, setIsHydratingDizimistas] = useState<boolean>(false);
 
   const [transferenciasEmergenciais, setTransferenciasEmergenciais] = useState<TransferenciaEmergencialSede[]>(() => {
-    const saved = localStorage.getItem('st_transferencias_emergenciais');
-    return saved ? JSON.parse(saved) : [];
+    const res = readSafeStorage<TransferenciaEmergencialSede[]>('st_transferencias_emergenciais', Array.isArray);
+    if (res.status === 'FOUND') return res.data;
+    if (res.status === 'ERROR') {
+      setStorageIntegrityError(prev => prev || res.message);
+    }
+    return [];
   });
 
   const [instConfig, setInstConfig] = useState<ConfiguracaoInstitucional>(() => {
-    const saved = localStorage.getItem('st_config_institucional');
-    return saved ? JSON.parse(saved) : CONFIG_INSTITUCIONAL;
+    const res = readSafeStorage<ConfiguracaoInstitucional>('st_config_institucional');
+    if (res.status === 'FOUND') return res.data;
+    return CONFIG_INSTITUCIONAL;
   });
 
   const [filiaisList, setFiliaisList] = useState<Filial[]>(() => {
-    const saved = localStorage.getItem('st_filiais');
-    return carregarFiliaisSanitizadas(saved);
+    try {
+      const saved = localStorage.getItem('st_filiais');
+      return carregarFiliaisSanitizadas(saved);
+    } catch (err: any) {
+      setStorageIntegrityError(err?.message || 'Erro ao ler st_filiais.');
+      return listFiliais;
+    }
   });
 
-  const [closedMonths, setClosedMonths] = useState<string[]>(() => {
-    const saved = localStorage.getItem('st_closed_months');
-    if (saved) {
-      try {
-        const parsed: string[] = JSON.parse(saved);
-        return parsed;
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
+  const [closedMonths, setClosedMonths] = useState<string[]>(() =>
+    lerEstadoFinanceiroInicial<string[]>('st_closed_months', [], (msg) =>
+      setStorageIntegrityError(prev => prev || msg)
+    )
+  );
 
-  const [aberturas, setAberturas] = useState<AberturaFinanceiraUnidade[]>(() => {
-    const saved = localStorage.getItem('st_aberturas_unidade');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch {}
-    }
-    return initialAberturas;
-  });
+  const [aberturas, setAberturas] = useState<AberturaFinanceiraUnidade[]>(() =>
+    lerEstadoFinanceiroInicial<AberturaFinanceiraUnidade[]>('st_aberturas_unidade', initialAberturas, (msg) =>
+      setStorageIntegrityError(prev => prev || msg)
+    )
+  );
 
-  const [transferenciasCustodia, setTransferenciasCustodia] = useState<TransferenciaCustodia[]>(() => {
-    const saved = localStorage.getItem('st_transferencias_custodia');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      } catch {}
-    }
-    return [];
-  });
+  const [transferenciasCustodia, setTransferenciasCustodia] = useState<TransferenciaCustodia[]>(() =>
+    lerEstadoFinanceiroInicial<TransferenciaCustodia[]>('st_transferencias_custodia', [], (msg) =>
+      setStorageIntegrityError(prev => prev || msg)
+    )
+  );
 
   const [sessoesCulto, setSessoesCulto] = useState<SessaoApuracaoCulto[]>(() => {
-    const saved = localStorage.getItem('st_sessoes_culto');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      } catch {}
+    const res = readSafeStorage<SessaoApuracaoCulto[]>('st_sessoes_culto', Array.isArray);
+    if (res.status === 'FOUND') return res.data;
+    if (res.status === 'ERROR') {
+      setStorageIntegrityError(prev => prev || res.message);
     }
     return [];
   });
@@ -491,8 +484,11 @@ export default function App() {
         setSessoesCulto(
           currentUser.filialId === 'SEDE' ? ses : ses.filter(x => x.filialId === currentUser.filialId)
         );
-      } catch (err) {
-        console.warn('Erro ao sincronizar dados:', err);
+        setIsCloudSyncError(false);
+      } catch (err: any) {
+        console.error('Erro crítico ao sincronizar dados (fail-closed):', err);
+        setIsCloudSyncError(true);
+        setStorageIntegrityError(err?.message || 'Erro de integridade no armazenamento local.');
       }
     };
 
@@ -1077,6 +1073,18 @@ export default function App() {
 
         {/* Primary Screen Area */}
         <main className="flex-1 p-4 md:p-6 lg:p-8 space-y-6 overflow-hidden w-full min-w-0">
+          {(storageIntegrityError || isCloudSyncError) && (
+            <div className="bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 rounded-2xl p-4 flex items-start gap-3 text-xs text-rose-800 dark:text-rose-200">
+              <ShieldAlert className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <strong className="block font-black">Falha de Integridade de Persistência (Fail-Closed)</strong>
+                <span>
+                  {storageIntegrityError || 'Não foi possível validar o armazenamento oficial. Operações financeiras foram bloqueadas para evitar saldos não certificados.'}
+                </span>
+              </div>
+            </div>
+          )}
+
           {!canAccessTab(currentUser, activeTab) && (
             <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-3xl p-6 text-center space-y-2">
               <ShieldAlert className="h-8 w-8 text-rose-600 mx-auto" />
