@@ -1,15 +1,21 @@
+import { rawStorageGet, rawStorageRemove } from './safeStorage';
+
 export function sanitizeLocalUsersStorage(): void {
-  // Limpeza de contingência de cache local obsoleto
+  // Limpeza de contingência de cache local obsoleto (via safeStorage)
   if (typeof window === 'undefined') return;
-  try {
-    const raw = localStorage.getItem('st_current_user');
-    if (raw) {
-      const u = JSON.parse(raw);
+  const rawRes = rawStorageGet('st_current_user');
+  if (rawRes.ok === false) {
+    rawStorageRemove('st_current_user');
+    return;
+  }
+  if (rawRes.value) {
+    try {
+      const u = JSON.parse(rawRes.value);
       if (u && !u.email) {
-        localStorage.removeItem('st_current_user');
+        rawStorageRemove('st_current_user');
       }
+    } catch {
+      rawStorageRemove('st_current_user');
     }
-  } catch {
-    localStorage.removeItem('st_current_user');
   }
 }

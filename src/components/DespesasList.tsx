@@ -168,7 +168,11 @@ export default function DespesasList({
                     <td className="p-3 text-center">
                       {isRetificado ? (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                          {d.statusContabil === 'RETIFICADO' ? 'Retificado' : 'Cancelado'}
+                          {d.statusContabil === 'RETIFICADO'
+                            ? 'Retificado'
+                            : d.statusContabil === 'ESTORNO'
+                              ? 'Estorno'
+                              : 'Cancelado'}
                         </span>
                       ) : (
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${

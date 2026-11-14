@@ -83,7 +83,13 @@ import ChangePasswordModal from './components/ChangePasswordModal';
 import ConfiguracoesInstitucional from './components/ConfiguracoesInstitucional';
 import { ConfiguracaoInstitucional } from './config/institucional';
 import { useCompetencia } from './context/CompetenciaContext';
-import { readSafeStorage } from './utils/safeStorage';
+import {
+  readSafeStorage,
+  writeSafeStorage,
+  rawStorageGet,
+  rawStorageSet,
+  rawStorageRemove
+} from './utils/safeStorage';
 
 function lerEstadoFinanceiroInicial<T>(
   key: string,
@@ -183,22 +189,21 @@ export default function App() {
   });
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('st_theme');
-    if (saved === 'dark') return 'dark';
+    const saved = rawStorageGet('st_theme');
+    if (saved.ok && saved.value === 'dark') return 'dark';
     return 'light';
   });
 
   const [activeTab, setActiveTab] = useState<TabId>(() => {
-    const saved = localStorage.getItem('st_active_tab') as TabId;
-    const userSaved = localStorage.getItem('st_current_user');
-    if (userSaved) {
-      try {
-        const u = JSON.parse(userSaved) as User;
-        if (saved && canAccessTab(u, saved)) {
-          return saved;
-        }
-        return resolveDefaultTab(u) as TabId;
-      } catch {}
+    const savedRes = rawStorageGet('st_active_tab');
+    const saved = (savedRes.ok ? savedRes.value : null) as TabId;
+    const userRes = readSafeStorage<User>('st_current_user');
+    if (userRes.status === 'FOUND') {
+      const u = userRes.data;
+      if (saved && canAccessTab(u, saved)) {
+        return saved;
+      }
+      return resolveDefaultTab(u) as TabId;
     }
     if (saved) return saved;
 
@@ -218,31 +223,31 @@ export default function App() {
     if (currentUser && !canAccessTab(currentUser, tab)) {
       const fallback = resolveDefaultTab(currentUser) as TabId;
       setActiveTab(fallback);
-      localStorage.setItem('st_active_tab', fallback);
+      rawStorageSet('st_active_tab', fallback);
       return;
     }
     setActiveTab(tab);
-    localStorage.setItem('st_active_tab', tab);
+    rawStorageSet('st_active_tab', tab);
   };
 
   useEffect(() => {
     if (currentUser) {
       if (currentUser.ativo === false) {
         setCurrentUser(null);
-        localStorage.removeItem('st_current_user');
+        rawStorageRemove('st_current_user');
         return;
       }
       if (currentUser.filialId !== 'SEDE' && currentFilial?.id !== currentUser.filialId) {
         const forced = listFiliais.find(f => f.id === currentUser.filialId);
         if (forced) {
           setCurrentFilial(forced);
-          localStorage.setItem('st_current_filial', JSON.stringify(forced));
+          writeSafeStorage('st_current_filial', forced);
         }
       }
       if (!canAccessTab(currentUser, activeTab)) {
         const fallback = resolveDefaultTab(currentUser) as TabId;
         setActiveTab(fallback);
-        localStorage.setItem('st_active_tab', fallback);
+        rawStorageSet('st_active_tab', fallback);
       }
     }
   }, [currentUser, activeTab, currentFilial?.id]);
@@ -312,10 +317,9 @@ export default function App() {
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem('st_dizimistas', JSON.stringify(dizimistas));
-    } catch (err: any) {
-      setStorageIntegrityError(err?.message || 'Erro ao gravar st_dizimistas no armazenamento local.');
+    const res = writeSafeStorage('st_dizimistas', dizimistas);
+    if (res.ok === false) {
+      setStorageIntegrityError(res.message || 'Erro ao gravar st_dizimistas no armazenamento local.');
     }
   }, [dizimistas]);
 
@@ -380,13 +384,12 @@ export default function App() {
   });
 
   const [filiaisList, setFiliaisList] = useState<Filial[]>(() => {
-    try {
-      const saved = localStorage.getItem('st_filiais');
-      return carregarFiliaisSanitizadas(saved);
-    } catch (err: any) {
-      setStorageIntegrityError(err?.message || 'Erro ao ler st_filiais.');
+    const res = rawStorageGet('st_filiais');
+    if (res.ok === false) {
+      setStorageIntegrityError(res.message || 'Erro ao ler st_filiais.');
       return listFiliais;
     }
+    return carregarFiliaisSanitizadas(res.value);
   });
 
   const [closedMonths, setClosedMonths] = useState<string[]>(() =>
@@ -419,7 +422,8 @@ export default function App() {
   const [isHydratingAberturas, setIsHydratingAberturas] = useState<boolean>(false);
 
   const [isSimulatedOffline, setIsSimulatedOffline] = useState<boolean>(() => {
-    return localStorage.getItem('st_pwa_simulated_offline') === 'true';
+    const res = rawStorageGet('st_pwa_simulated_offline');
+    return res.ok ? res.value === 'true' : false;
   });
 
   const [isPendingSyncLogoutModalOpen, setIsPendingSyncLogoutModalOpen] = useState(false);
@@ -446,7 +450,7 @@ export default function App() {
         const refreshedSelf = usersDir.find(u => u.id === currentUser.id);
         if (!refreshedSelf || refreshedSelf.ativo === false) {
           setCurrentUser(null);
-          localStorage.removeItem('st_current_user');
+          rawStorageRemove('st_current_user');
           return;
         }
         const r = await databaseService.getReceitas(currentUser);
@@ -519,17 +523,17 @@ export default function App() {
         : filial;
     setCurrentUser(user);
     setCurrentFilial(enforcedFilial);
-    localStorage.setItem('st_current_user', JSON.stringify(user));
-    localStorage.setItem('st_current_filial', JSON.stringify(enforcedFilial));
+    writeSafeStorage('st_current_user', user);
+    writeSafeStorage('st_current_filial', enforcedFilial);
     const defaultTab = resolveDefaultTab(user) as TabId;
     setActiveTab(defaultTab);
-    localStorage.setItem('st_active_tab', defaultTab);
+    rawStorageSet('st_active_tab', defaultTab);
   };
 
   const executeLogout = async () => {
     setIsPendingSyncLogoutModalOpen(false);
     setCurrentUser(null);
-    localStorage.removeItem('st_current_user');
+    rawStorageRemove('st_current_user');
   };
 
   const handleLogout = async () => {
@@ -540,11 +544,11 @@ export default function App() {
     setCurrentUser(newUser);
     const alignedFilial = listFiliais.find(f => f.id === newUser.filialId) || listFiliais[0];
     setCurrentFilial(alignedFilial);
-    localStorage.setItem('st_current_user', JSON.stringify(newUser));
-    localStorage.setItem('st_current_filial', JSON.stringify(alignedFilial));
+    writeSafeStorage('st_current_user', newUser);
+    writeSafeStorage('st_current_filial', alignedFilial);
     const safeTab = canAccessTab(newUser, activeTab) ? activeTab : (resolveDefaultTab(newUser) as TabId);
     setActiveTab(safeTab);
-    localStorage.setItem('st_active_tab', safeTab);
+    rawStorageSet('st_active_tab', safeTab);
   };
 
   const handleFilialChange = (filialId: string) => {
@@ -554,7 +558,7 @@ export default function App() {
     const selected = filiaisList.find(f => f.id === filialId) || listFiliais.find(f => f.id === filialId);
     if (selected) {
       setCurrentFilial(selected);
-      localStorage.setItem('st_current_filial', JSON.stringify(selected));
+      writeSafeStorage('st_current_filial', selected);
     }
   };
 
@@ -609,6 +613,7 @@ export default function App() {
       despesas,
       aberturas,
       prestacoes,
+      closedMonths,
       transferenciasInternas: transferenciasCustodia
     });
     const validacao = validarDisponibilidadeCustodia(
@@ -650,6 +655,7 @@ export default function App() {
       despesas,
       aberturas,
       prestacoes,
+      closedMonths,
       transferenciasInternas: transferenciasCustodia
     });
     const validacao = validarTransferenciaCustodia({
@@ -742,6 +748,7 @@ export default function App() {
         despesas: despesasSemAlvo,
         aberturas,
         prestacoes,
+        closedMonths,
         transferenciasInternas: transferenciasCustodia
       });
       const validacao = validarDisponibilidadeCustodia(
@@ -806,6 +813,7 @@ export default function App() {
       despesas,
       aberturas,
       prestacoes,
+      closedMonths,
       transferenciasInternas: transferenciasCustodia
     });
 

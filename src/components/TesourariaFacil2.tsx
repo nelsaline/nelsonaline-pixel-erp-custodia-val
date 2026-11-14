@@ -9,6 +9,7 @@ import {
   validarTransferenciaCustodia,
   isCompetenciaFechada,
   isReceitaIsentaRepasse,
+  isRegistroContabilAtivo,
   round2
 } from '../utils/financeiroSegregado';
 import {
@@ -219,6 +220,7 @@ export default function TesourariaFacil2({
     despesas,
     aberturas,
     prestacoes,
+    closedMonths,
     transferenciasInternas: transferenciasCustodia,
     creditoAdiantamentoSolicitado: aplicarCreditoAdiantamento ? 120 : 0
   });
@@ -229,15 +231,13 @@ export default function TesourariaFacil2({
   // Contagens reais da competência
   const receitasMesFilial = receitas.filter(
     r =>
-      !r.cancelado &&
-      r.statusContabil !== 'RETIFICADO' &&
+      isRegistroContabilAtivo(r) &&
       (targetFilialId === 'all' || r.filialId === targetFilialId) &&
       (r.data || '').startsWith(selectedMes)
   );
   const despesasMesFilial = despesas.filter(
     d =>
-      !d.cancelado &&
-      d.statusContabil !== 'RETIFICADO' &&
+      isRegistroContabilAtivo(d) &&
       (targetFilialId === 'all' || d.filialId === targetFilialId) &&
       (d.data || '').startsWith(selectedMes)
   );
@@ -264,15 +264,13 @@ export default function TesourariaFacil2({
   // Movimentações do dia selecionado (Hoje)
   const receitasHoje = receitas.filter(
     r =>
-      !r.cancelado &&
-      r.statusContabil !== 'RETIFICADO' &&
+      isRegistroContabilAtivo(r) &&
       (targetFilialId === 'all' || r.filialId === targetFilialId) &&
       r.data === dataSelecionada
   );
   const despesasHoje = despesas.filter(
     d =>
-      !d.cancelado &&
-      d.statusContabil !== 'RETIFICADO' &&
+      isRegistroContabilAtivo(d) &&
       (targetFilialId === 'all' || d.filialId === targetFilialId) &&
       d.data === dataSelecionada
   );
@@ -355,6 +353,7 @@ export default function TesourariaFacil2({
             despesas,
             aberturas,
             prestacoes,
+            closedMonths,
             transferenciasInternas: transferenciasCustodia
           });
 

@@ -236,12 +236,23 @@ describe('P0 — Motor de Custódia Segregada e Validação Rigorosa de Marco Ze
     expect(posNov.saldoAtualFisico).toBe(40.00); // 57.30 - 17.30
     expect(posNov.saldoAtualBanco).toBe(100.00);
 
+    const prestacoesNov: PrestacaoContas[] = [
+      {
+        id: 'pr_f10_2026_11',
+        filialId: 'FILIAL_10',
+        mesReferencia: '2026-11',
+        status: 'Homologada',
+        enviadoEm: '2026-11-30'
+      }
+    ];
+
     const posDez = calcularPosicaoFinanceiraSegregada({
       filialId: 'FILIAL_10',
       mesReferencia: '2026-12',
       receitas,
       despesas,
-      aberturas: [aberturaValidaFilial10]
+      aberturas: [aberturaValidaFilial10],
+      prestacoes: prestacoesNov
     });
     expect(posDez.saldoInicialFisico).toBe(40.00);
     expect(posDez.saldoInicialBanco).toBe(100.00);
@@ -342,7 +353,7 @@ describe('P0 — Motor de Custódia Segregada e Validação Rigorosa de Marco Ze
     };
     expect(isReceitaIsentaRepasse(recSemDocRef.categoria, recSemDocRef.descricao, recSemDocRef)).toBe(false);
 
-    // Flag com autorização institucional comprovada (órgão deliberativo, justificativa e documentoRefIsencao) -> ACEITA
+    // Flag com autorização institucional comprovada (UID + papel Sede + justificativa + documentoRefIsencao) -> ACEITA
     const recHomologada: Receita = {
       id: 'rec_auth_01',
       data: '2026-11-10',
@@ -354,11 +365,16 @@ describe('P0 — Motor de Custódia Segregada e Validação Rigorosa de Marco Ze
       cancelado: false,
       isIsentaRepasse: true,
       isencaoAutorizadaPor: 'Diretoria Executiva da Sede AD Brás PB',
+      isencaoAutorizadaPorUid: 'u_sede_tes',
       isencaoAutorizadaPorRole: 'TESOUREIRO',
       motivoIsencao: 'Convênio Especial de Doação Homologado',
       documentoRefIsencao: 'Ata Ordinária nº 2026/11'
     };
     expect(isReceitaIsentaRepasse(recHomologada.categoria, recHomologada.descricao, recHomologada)).toBe(true);
+
+    // Flag sem UID persistido -> REJEITADA
+    const recSemUid: Receita = { ...recHomologada, isencaoAutorizadaPorUid: undefined };
+    expect(isReceitaIsentaRepasse(recSemUid.categoria, recSemUid.descricao, recSemUid)).toBe(false);
   });
 
   it('BLOQUEIO OPERACIONAL: submissão e homologação bloqueiam fail-closed quando certificado de abertura estiver ausente', async () => {
@@ -604,7 +620,16 @@ describe('P0 — Motor de Custódia Segregada e Validação Rigorosa de Marco Ze
       mesReferencia: '2026-12',
       receitas: [],
       despesas: [],
-      aberturas: [aberturaZeroSegregada]
+      aberturas: [aberturaZeroSegregada],
+      prestacoes: [
+        {
+          id: 'pr_f02_2026_11',
+          filialId: 'FILIAL_02',
+          mesReferencia: '2026-11',
+          status: 'Homologada',
+          enviadoEm: '2026-11-30'
+        }
+      ]
     });
     expect(posZeroDez.bloqueioAbertura).toBe(false);
     expect(posZeroDez.saldoInicialFisico).toBe(0);

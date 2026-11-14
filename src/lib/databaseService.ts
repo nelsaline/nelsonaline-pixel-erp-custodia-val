@@ -53,6 +53,7 @@ import {
   canDevolverPrestacao,
   canHomologarPrestacao,
   canSubmeterPrestacao,
+  isSedeTreasuryUser,
   Permission
 } from './permissions';
 
@@ -176,30 +177,35 @@ export const databaseService = {
 
     const list = await this.getReceitas();
     let isIsentaRepasse = Boolean(rec.isIsentaRepasse);
-    let isencaoAutorizadaPor = rec.isencaoAutorizadaPor;
-    let isencaoAutorizadaPorUid = rec.isencaoAutorizadaPorUid;
-    let isencaoAutorizadaPorRole = rec.isencaoAutorizadaPorRole;
-    let motivoIsencao = rec.motivoIsencao;
-    let documentoRefIsencao = rec.documentoRefIsencao;
-    let isencaoBloqueadaMotivo: string | undefined;
+    let isencaoAutorizadaPor: string | undefined = undefined;
+    let isencaoAutorizadaPorUid: string | undefined = undefined;
+    let isencaoAutorizadaPorRole: UserRole | undefined = undefined;
+    let motivoIsencao: string | undefined = undefined;
+    let documentoRefIsencao: string | undefined = undefined;
 
     if (isIsentaRepasse) {
       const checkIsencao = validarAutorizacaoIsencaoRepasse(rec, actor);
-      if (checkIsencao.autorizada) {
-        isencaoAutorizadaPor = actor?.name || rec.isencaoAutorizadaPor?.trim();
-        isencaoAutorizadaPorUid = actor?.id || rec.isencaoAutorizadaPorUid;
-        isencaoAutorizadaPorRole = actor?.role || rec.isencaoAutorizadaPorRole;
-        motivoIsencao = rec.motivoIsencao?.trim();
-        documentoRefIsencao = rec.documentoRefIsencao?.trim();
-      } else {
-        isencaoBloqueadaMotivo = checkIsencao.motivoRecusa || 'Governança institucional de isenção não comprovada.';
-        isIsentaRepasse = false;
-        isencaoAutorizadaPor = undefined;
-        isencaoAutorizadaPorUid = undefined;
-        isencaoAutorizadaPorRole = undefined;
-        motivoIsencao = undefined;
-        documentoRefIsencao = undefined;
+      if (!checkIsencao.autorizada || !actor) {
+        const motivoRecusa =
+          checkIsencao.motivoRecusa || 'Governança institucional de isenção não comprovada.';
+        await this.addAuditoriaLog({
+          usuario: actor?.name || rec.criadoPor || 'Sistema',
+          role: actor?.role || 'UNKNOWN',
+          data: new Date().toISOString().split('T')[0],
+          hora: new Date().toLocaleTimeString('pt-BR'),
+          ip: '127.0.0.1',
+          filial_id: rec.filialId,
+          acao: `[BLOQUEIO ISENÇÃO REPASSE] Tentativa não autorizada de isenção em receita (${rec.categoria} - R$ ${Number(rec.valor).toFixed(2)}) rejeitada (fail-closed): ${motivoRecusa}`
+        });
+        throw new Error(`Isenção de repasse rejeitada: ${motivoRecusa}`);
       }
+
+      // Carimbo derivado estritamente da sessão autenticada (nunca do payload do cliente)
+      isencaoAutorizadaPor = actor.name;
+      isencaoAutorizadaPorUid = actor.id;
+      isencaoAutorizadaPorRole = actor.role;
+      motivoIsencao = rec.motivoIsencao?.trim();
+      documentoRefIsencao = rec.documentoRefIsencao?.trim();
     }
 
     const meioResolvido = rec.meioFinanceiro || sugerirMeioFinanceiro(rec.formaPagamento);
@@ -217,17 +223,7 @@ export const databaseService = {
     };
     setStored('st_receitas', [created, ...list]);
 
-    if (isencaoBloqueadaMotivo) {
-      await this.addAuditoriaLog({
-        usuario: actor?.name || rec.criadoPor || 'Sistema',
-        role: actor?.role || 'UNKNOWN',
-        data: new Date().toISOString().split('T')[0],
-        hora: new Date().toLocaleTimeString('pt-BR'),
-        ip: '127.0.0.1',
-        filial_id: rec.filialId,
-        acao: `[BLOQUEIO ISENÇÃO REPASSE] Flag isIsentaRepasse rejeitada e removida em ${created.id} (${rec.categoria} - R$ ${Number(rec.valor).toFixed(2)}): ${isencaoBloqueadaMotivo}`
-      });
-    } else if (isIsentaRepasse) {
+    if (isIsentaRepasse) {
       await this.addAuditoriaLog({
         usuario: isencaoAutorizadaPor || actor?.name || 'Tesouraria Sede',
         role: isencaoAutorizadaPorRole || actor?.role || 'TESOUREIRO',
@@ -235,7 +231,7 @@ export const databaseService = {
         hora: new Date().toLocaleTimeString('pt-BR'),
         ip: '127.0.0.1',
         filial_id: rec.filialId,
-        acao: `[ISENÇÃO REPASSE AUTORIZADA] Receita ${created.id} (${rec.categoria} - R$ ${Number(rec.valor).toFixed(2)}) isentada por ${isencaoAutorizadaPor}. Doc: ${documentoRefIsencao} | Motivo: ${motivoIsencao}`
+        acao: `[ISENÇÃO REPASSE AUTORIZADA] Receita ${created.id} (${rec.categoria} - R$ ${Number(rec.valor).toFixed(2)}) isentada por ${isencaoAutorizadaPor} (${isencaoAutorizadaPorUid}). Doc: ${documentoRefIsencao} | Motivo: ${motivoIsencao}`
       });
     }
 
@@ -299,23 +295,34 @@ export const databaseService = {
     let substituta: Receita | undefined;
     if (substituicao && typeof substituicao.valor === 'number' && substituicao.valor > 0) {
       const mergedCand = { ...atual, ...substituicao };
-      let isIsentaRepasse = Boolean(mergedCand.isIsentaRepasse);
-      let isencaoAutorizadaPor = mergedCand.isencaoAutorizadaPor;
-      let isencaoAutorizadaPorUid = mergedCand.isencaoAutorizadaPorUid;
-      let isencaoAutorizadaPorRole = mergedCand.isencaoAutorizadaPorRole;
-      let motivoIsencao = mergedCand.motivoIsencao;
-      let documentoRefIsencao = mergedCand.documentoRefIsencao;
+      const isIsentaRepasse = Boolean(mergedCand.isIsentaRepasse);
+      let isencaoAutorizadaPor: string | undefined = undefined;
+      let isencaoAutorizadaPorUid: string | undefined = undefined;
+      let isencaoAutorizadaPorRole: UserRole | undefined = undefined;
+      let motivoIsencao: string | undefined = undefined;
+      let documentoRefIsencao: string | undefined = undefined;
 
       if (isIsentaRepasse) {
         const checkIsencao = validarAutorizacaoIsencaoRepasse(mergedCand, actor);
-        if (!checkIsencao.autorizada) {
-          isIsentaRepasse = false;
-          isencaoAutorizadaPor = undefined;
-          isencaoAutorizadaPorUid = undefined;
-          isencaoAutorizadaPorRole = undefined;
-          motivoIsencao = undefined;
-          documentoRefIsencao = undefined;
+        if (!checkIsencao.autorizada || !actor) {
+          const motivoRecusa =
+            checkIsencao.motivoRecusa || 'Governança institucional de isenção não comprovada.';
+          await this.addAuditoriaLog({
+            usuario: actor?.name || retificadoPor || 'Sistema',
+            role: actor?.role || 'UNKNOWN',
+            data: agora.split('T')[0],
+            hora: new Date().toLocaleTimeString('pt-BR'),
+            ip: '127.0.0.1',
+            filial_id: atual.filialId,
+            acao: `[BLOQUEIO ISENÇÃO REPASSE] Tentativa não autorizada de isenção na retificação de ${atual.id} rejeitada (fail-closed): ${motivoRecusa}`
+          });
+          throw new Error(`Isenção de repasse rejeitada na retificação: ${motivoRecusa}`);
         }
+        isencaoAutorizadaPor = actor.name;
+        isencaoAutorizadaPorUid = actor.id;
+        isencaoAutorizadaPorRole = actor.role;
+        motivoIsencao = mergedCand.motivoIsencao?.trim();
+        documentoRefIsencao = mergedCand.documentoRefIsencao?.trim();
       }
 
       const meioResolvido =
@@ -340,7 +347,7 @@ export const databaseService = {
         registroOriginalId: original.id,
         motivoRetificacao: motivoLimpo,
         criadoEm: agora,
-        criadoPor: retificadoPor
+        criadoPor: actor?.name || retificadoPor
       };
       nextList.unshift(substituta);
     }
@@ -406,6 +413,7 @@ export const databaseService = {
       despesas: list,
       aberturas,
       prestacoes,
+      closedMonths: closed,
       transferenciasInternas: transferencias
     });
     if (pos.bloqueioAbertura) {
@@ -440,7 +448,7 @@ export const databaseService = {
     retificadoPor: string,
     substituicao?: Partial<Omit<Despesa, 'id' | 'criadoEm'>>,
     actor?: User
-  ): Promise<{ original: Despesa; substituta?: Despesa }> {
+  ): Promise<{ original: Despesa; estorno: Despesa; substituta?: Despesa }> {
     if (actor && !can(actor, Permission.RETIFICAR_DESPESA)) {
       throw new Error('Acesso negado: perfil atual não possui permissão para retificar despesas.');
     }
@@ -490,8 +498,24 @@ export const databaseService = {
       retificadoPor
     };
 
+    const estorno: Despesa = {
+      ...atual,
+      id: `des_est_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      valor: -Math.abs(atual.valor),
+      cancelado: true,
+      status: 'Estornado',
+      statusContabil: 'ESTORNO',
+      registroOriginalId: original.id,
+      motivoRetificacao: motivoLimpo,
+      retificadoEm: agora,
+      retificadoPor,
+      criadoEm: agora,
+      criadoPor: retificadoPor
+    };
+
     const nextList = [...list];
     nextList[idx] = original;
+    nextList.unshift(estorno);
 
     let substituta: Despesa | undefined;
     if (substituicao && typeof substituicao.valor === 'number' && substituicao.valor > 0) {
@@ -513,6 +537,7 @@ export const databaseService = {
         despesas: nextList,
         aberturas,
         prestacoes,
+        closedMonths: closed,
         transferenciasInternas: transferencias
       });
       if (pos.bloqueioAbertura) {
@@ -544,10 +569,10 @@ export const databaseService = {
       hora: new Date().toLocaleTimeString('pt-BR'),
       ip: '127.0.0.1',
       filial_id: original.filialId,
-      acao: `[RETIFICAÇÃO DESPESA] Original ${original.id} (R$ ${original.valor.toFixed(2)}) retificada. Motivo: ${motivoLimpo}${substituta ? ` -> Nova ${substituta.id} (R$ ${substituta.valor.toFixed(2)})` : ' (Estorno integral)'}`
+      acao: `[RETIFICAÇÃO DESPESA] Original ${original.id} (R$ ${original.valor.toFixed(2)}) retificada com estorno ${estorno.id} (R$ ${estorno.valor.toFixed(2)}). Motivo: ${motivoLimpo}${substituta ? ` -> Nova ${substituta.id} (R$ ${substituta.valor.toFixed(2)})` : ' (Estorno integral)'}`
     });
 
-    return { original, substituta };
+    return { original, estorno, substituta };
   },
 
   // TRANSFERÊNCIAS INTERNAS ENTRE CUSTÓDIAS (NEUTRAS)
@@ -596,6 +621,7 @@ export const databaseService = {
       despesas,
       aberturas,
       prestacoes,
+      closedMonths: closed,
       transferenciasInternas: list
     });
     if (pos.bloqueioAbertura) {
@@ -782,6 +808,7 @@ export const databaseService = {
       despesas,
       aberturas,
       prestacoes: list,
+      closedMonths: closed,
       transferenciasInternas: transferencias
     });
 
@@ -945,11 +972,12 @@ export const databaseService = {
 
     const dataHomologacao = new Date().toISOString().split('T')[0];
 
-    const [receitas, despesas, aberturas, transferencias] = await Promise.all([
+    const [receitas, despesas, aberturas, transferencias, closed] = await Promise.all([
       this.getReceitas(),
       this.getDespesas(),
       this.getAberturas(),
-      this.getTransferenciasCustodia()
+      this.getTransferenciasCustodia(),
+      this.getPeriodosEncerrados(alvo.filialId)
     ]);
 
     const posicaoFinal = calcularPosicaoFinanceiraSegregada({
@@ -959,6 +987,7 @@ export const databaseService = {
       despesas,
       aberturas,
       prestacoes: list,
+      closedMonths: closed,
       transferenciasInternas: transferencias
     });
 
@@ -997,12 +1026,19 @@ export const databaseService = {
     await this.savePeriodoEncerramento(alvo.filialId, alvo.mesReferencia, homologadoPor);
 
     // Gerar transporte certificado M -> M+1 vinculado ao hash
-    const transporte = gerarAberturaTransporteMensal(posicaoFinal, homologadoPor);
+    const transporte = gerarAberturaTransporteMensal(posicaoFinal, homologadoPor, {
+      uid: homologadoUid,
+      role: (homologadoRole as UserRole) || 'TESOUREIRO',
+      hashIntegridade: hashFinal
+    });
     if (transporte) {
-      await this.saveAbertura({
-        ...transporte,
-        documentoRef: `${transporte.documentoRef} (${hashFinal})`
-      });
+      await this.saveAbertura(
+        {
+          ...transporte,
+          documentoRef: `${transporte.documentoRef} (${hashFinal})`
+        },
+        typeof homologador === 'string' ? undefined : homologador
+      );
     }
 
     await this.addAuditoriaLog({
@@ -1198,17 +1234,127 @@ export const databaseService = {
   async getAberturas(): Promise<AberturaFinanceiraUnidade[]> {
     return getStored<AberturaFinanceiraUnidade[]>('st_aberturas_unidade', initialAberturas, true);
   },
-  async saveAbertura(ab: AberturaFinanceiraUnidade): Promise<void> {
+  async saveAbertura(ab: AberturaFinanceiraUnidade, actor?: User): Promise<void> {
+    let toPersist: AberturaFinanceiraUnidade = { ...ab };
+    if (actor) {
+      if (!isSedeTreasuryUser(actor)) {
+        throw new Error(
+          'Acesso negado: apenas a Tesouraria da Sede pode registrar ou homologar certificado de abertura.'
+        );
+      }
+      toPersist = {
+        ...ab,
+        certificador: actor.name,
+        certificadorUid: actor.id,
+        certificadorRole: actor.role,
+        origemFonte: ab.origemFonte || 'SSOT_OFICIAL',
+        homologadoEm: ab.homologadoEm || new Date().toISOString(),
+        hashCertificado:
+          ab.hashCertificado ||
+          gerarHashSnapshotDeterministico({
+            filialId: ab.filialId,
+            competencia: ab.competencia,
+            saldoInicialFisico: ab.saldoInicialFisico,
+            saldoInicialBanco: ab.saldoInicialBanco,
+            documentoRef: ab.documentoRef,
+            certificadorUid: actor.id
+          })
+      };
+      const check = validarCertificadoAbertura(toPersist, {
+        expectedFilialId: toPersist.filialId,
+        expectedCompetencia: toPersist.competencia,
+        requireCertificadorAutorizado: true
+      });
+      if (!check.valido) {
+        throw new Error(
+          `Certificado de abertura inválido (${check.motivoBloqueio || 'CERTIFICADO_INVALIDO'}).`
+        );
+      }
+    }
+
     const list = await this.getAberturas();
     const filtered = list.filter(
       a =>
         !(
-          a.filialId === ab.filialId &&
-          ((ab.competencia && a.competencia === ab.competencia) ||
-            (!ab.competencia && !a.competencia && a.anoExercicio === ab.anoExercicio))
+          a.filialId === toPersist.filialId &&
+          ((toPersist.competencia && a.competencia === toPersist.competencia) ||
+            (!toPersist.competencia && !a.competencia && a.anoExercicio === toPersist.anoExercicio))
         )
     );
-    setStored('st_aberturas_unidade', [ab, ...filtered]);
+    setStored('st_aberturas_unidade', [toPersist, ...filtered]);
+
+    if (actor) {
+      await this.addAuditoriaLog({
+        usuario: actor.name,
+        role: actor.role,
+        data: new Date().toISOString().split('T')[0],
+        hora: new Date().toLocaleTimeString('pt-BR'),
+        ip: '127.0.0.1',
+        filial_id: toPersist.filialId,
+        acao: `[CERTIFICADO ABERTURA REGISTRADO] ${toPersist.filialId}/${toPersist.competencia || toPersist.anoExercicio} (${toPersist.id}) certificado por ${actor.name} (${actor.id}). Hash: ${toPersist.hashCertificado} | Físico R$ ${Number(toPersist.saldoInicialFisico || 0).toFixed(2)} | Banco R$ ${Number(toPersist.saldoInicialBanco || 0).toFixed(2)}.`
+      });
+    }
+  },
+
+  async verificarCertificadoOficialSSOT(
+    filialId: string,
+    competencia: string,
+    authToken?: string
+  ): Promise<AberturaFinanceiraUnidade> {
+    if (!filialId || !competencia) {
+      throw new Error('[CERTIFICADO_SSOT_PARAM_INVALIDO] Filial e competência são obrigatórias.');
+    }
+    if (!authToken || !authToken.trim()) {
+      throw new Error(
+        '[CERTIFICADO_SSOT_NAO_AUTENTICADO] Token de sessão obrigatório para validar certificado oficial no SSOT.'
+      );
+    }
+    if (typeof fetch !== 'function') {
+      throw new Error(
+        '[CERTIFICADO_SSOT_INDISPONIVEL] Cliente HTTP indisponível para consultar certificado no SSOT. Cache local não substitui a fonte oficial.'
+      );
+    }
+
+    let res: Response;
+    try {
+      const qs = new URLSearchParams({ filialId, competencia }).toString();
+      res = await fetch(`/api/certificados/abertura?${qs}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${authToken}`
+        }
+      });
+    } catch (err: any) {
+      throw new Error(
+        `[CERTIFICADO_SSOT_INDISPONIVEL] Falha de comunicação com SSOT (${err?.message || 'network error'}). Operação bloqueada (fail-closed) sem fallback local.`
+      );
+    }
+
+    let data: any = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok || !data?.ssotVerified || !data?.certificado) {
+      throw new Error(
+        `[CERTIFICADO_SSOT_BLOQUEADO] ${data?.error || `Falha HTTP ${res.status} ao validar certificado oficial no SSOT.`}`
+      );
+    }
+
+    const check = validarCertificadoAbertura(data.certificado, {
+      expectedFilialId: filialId,
+      expectedCompetencia: competencia,
+      requireOfficialOrigin: true
+    });
+    if (!check.valido) {
+      throw new Error(
+        `[CERTIFICADO_SSOT_INVALIDO] Certificado retornado pelo SSOT reprovado na auditoria (${check.motivoBloqueio}).`
+      );
+    }
+
+    return data.certificado as AberturaFinanceiraUnidade;
   },
 
   // PERÍODOS ENCERRADOS
@@ -1248,6 +1394,10 @@ export const databaseService = {
         saldoFisico: cert.saldoFisico,
         saldoBanco: cert.saldoBanco,
         certificador: (ab.certificador || '').trim(),
+        certificadorUid: ab.certificadorUid,
+        certificadorRole: ab.certificadorRole,
+        origemFonte: ab.origemFonte,
+        hashCertificado: ab.hashCertificado,
         dataCertificacao: ab.dataAbertura || `${ab.competencia || '2026-11'}-01`,
         documentoRef: cert.origemSaldoInicial,
         observacoes: ab.observacoes

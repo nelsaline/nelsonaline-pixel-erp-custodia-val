@@ -3315,30 +3315,84 @@ app.post("/api/lancamentos/receita", async (req, res) => {
     meioDerivado = "CONTA_BANCARIA";
   }
 
-  let isIsentaRepasse = Boolean(receita.isIsentaRepasse);
-  let isencaoAutorizadaPor = receita.isencaoAutorizadaPor ? String(receita.isencaoAutorizadaPor).trim() : undefined;
-  let isencaoAutorizadaPorUid: string | undefined = isIsentaRepasse ? requester.id : undefined;
-  let isencaoAutorizadaPorRole: string | undefined = isIsentaRepasse ? requester.role : undefined;
-  let motivoIsencao = receita.motivoIsencao ? String(receita.motivoIsencao).trim() : undefined;
-  let documentoRefIsencao = receita.documentoRefIsencao ? String(receita.documentoRefIsencao).trim() : undefined;
-  let isencaoRejeitadaMotivo: string | undefined;
+  const isIsentaRepasse = Boolean(receita.isIsentaRepasse);
+  let isencaoAutorizadaPor: string | undefined = undefined;
+  let isencaoAutorizadaPorUid: string | undefined = undefined;
+  let isencaoAutorizadaPorRole: string | undefined = undefined;
+  let motivoIsencao: string | undefined = undefined;
+  let documentoRefIsencao: string | undefined = undefined;
 
   if (isIsentaRepasse) {
-    if (!isencaoAutorizadaPor || isencaoAutorizadaPor.length < 3) {
-      isencaoRejeitadaMotivo = "Autorizador institucional obrigatório ausente.";
-    } else if (!motivoIsencao || motivoIsencao.length < 5) {
-      isencaoRejeitadaMotivo = "Motivo formal da isenção obrigatório.";
-    } else if (!documentoRefIsencao || documentoRefIsencao.length < 3) {
-      isencaoRejeitadaMotivo = "Referência documental (ata/resolução/convênio) obrigatória.";
+    const clientUid = receita.isencaoAutorizadaPorUid
+      ? String(receita.isencaoAutorizadaPorUid).trim()
+      : undefined;
+    const clientRole = receita.isencaoAutorizadaPorRole
+      ? String(receita.isencaoAutorizadaPorRole).trim()
+      : undefined;
+
+    if (clientUid && clientUid !== requester.id) {
+      appendAuditLog(
+        requester.email,
+        requester.role,
+        receita.filialId,
+        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (${clientUid} != ${requester.id}) em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
+        ip
+      );
+      return res.status(403).json({
+        error: "Bypass rejeitado: UID autorizador enviado pelo cliente diverge da sessão autenticada.",
+        ssotPersisted: false,
+      });
     }
-    if (isencaoRejeitadaMotivo) {
-      isIsentaRepasse = false;
-      isencaoAutorizadaPor = undefined;
-      isencaoAutorizadaPorUid = undefined;
-      isencaoAutorizadaPorRole = undefined;
-      motivoIsencao = undefined;
-      documentoRefIsencao = undefined;
+
+    if (clientRole && clientRole !== requester.role) {
+      appendAuditLog(
+        requester.email,
+        requester.role,
+        receita.filialId,
+        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (${clientRole} != ${requester.role}) em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
+        ip
+      );
+      return res.status(403).json({
+        error: "Bypass rejeitado: papel autorizador enviado pelo cliente diverge da sessão autenticada.",
+        ssotPersisted: false,
+      });
     }
+
+    motivoIsencao = receita.motivoIsencao ? String(receita.motivoIsencao).trim() : undefined;
+    documentoRefIsencao = receita.documentoRefIsencao ? String(receita.documentoRefIsencao).trim() : undefined;
+
+    if (!motivoIsencao || motivoIsencao.length < 5) {
+      appendAuditLog(
+        requester.email,
+        requester.role,
+        receita.filialId,
+        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Motivo formal ausente ou insuficiente em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
+        ip
+      );
+      return res.status(400).json({
+        error: "Isenção rejeitada: motivo formal e auditável da isenção é obrigatório.",
+        ssotPersisted: false,
+      });
+    }
+
+    if (!documentoRefIsencao || documentoRefIsencao.length < 3) {
+      appendAuditLog(
+        requester.email,
+        requester.role,
+        receita.filialId,
+        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
+        ip
+      );
+      return res.status(400).json({
+        error: "Isenção rejeitada: referência documental (ata/resolução/convênio) é obrigatória.",
+        ssotPersisted: false,
+      });
+    }
+
+    // Carimbo exclusivamente da sessão autenticada no servidor (ignora isencaoAutorizadaPor enviado pelo cliente)
+    isencaoAutorizadaPor = requester.name;
+    isencaoAutorizadaPorUid = requester.id;
+    isencaoAutorizadaPorRole = requester.role;
   }
 
   const persistedReceita = {
@@ -3375,6 +3429,11 @@ app.post("/api/lancamentos/receita", async (req, res) => {
         forma_pagamento: receita.formaPagamento || "Misto / A Definir",
         meio_financeiro: meioDerivado,
         descricao: receita.descricao || "",
+        is_isenta_repasse: isIsentaRepasse,
+        isencao_autorizada_por_uid: isencaoAutorizadaPorUid,
+        isencao_autorizada_por_role: isencaoAutorizadaPorRole,
+        motivo_isencao: motivoIsencao,
+        documento_ref_isencao: documentoRefIsencao,
         registrado_por_uid: requester.id,
         registrado_por: requester.email,
       },
@@ -3392,20 +3451,12 @@ app.post("/api/lancamentos/receita", async (req, res) => {
     });
   }
 
-  if (isencaoRejeitadaMotivo) {
+  if (isIsentaRepasse) {
     appendAuditLog(
       requester.email,
       requester.role,
       receita.filialId,
-      `[BACKEND RECEITA - ISENÇÃO REJEITADA] Flag isIsentaRepasse removida em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}): ${isencaoRejeitadaMotivo}`,
-      ip
-    );
-  } else if (isIsentaRepasse) {
-    appendAuditLog(
-      requester.email,
-      requester.role,
-      receita.filialId,
-      `[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}) isentada por ${isencaoAutorizadaPor} (${requester.email}). Doc: ${documentoRefIsencao} | Motivo: ${motivoIsencao}`,
+      `[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}) isentada por ${isencaoAutorizadaPor} (${isencaoAutorizadaPorUid} / ${isencaoAutorizadaPorRole}). Doc: ${documentoRefIsencao} | Motivo: ${motivoIsencao}`,
       ip
     );
   }
@@ -3424,6 +3475,226 @@ app.post("/api/lancamentos/receita", async (req, res) => {
     contingencyMode: false,
     receita: persistedReceita,
   });
+});
+
+// Validação Fail-Closed de Autenticidade e Origem de Certificado de Abertura no SSOT
+app.get("/api/certificados/abertura", async (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({ error: "Token de autorização ausente ou sessão inválida." });
+  }
+  const adminClient = getActiveAdminClient();
+  if (!adminClient) {
+    return sendContingencyBlocked(res, "certificados/abertura");
+  }
+  const requester = await authenticateRequest(req);
+  if (!requester) {
+    return res.status(401).json({ error: "Sessão inválida, expirada ou não autorizada." });
+  }
+  if (requester.ativo === false) {
+    return res.status(403).json({ error: "Acesso negado. Usuário inativo ou suspenso." });
+  }
+
+  const filialId = String(req.query?.filialId || "").trim();
+  const competencia = String(req.query?.competencia || "").trim();
+  if (!filialId || !competencia) {
+    return res.status(400).json({ error: "Parâmetros filialId e competencia são obrigatórios." });
+  }
+
+  const reqFilial =
+    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
+      ? "SEDE"
+      : requester.filialId;
+  if (reqFilial !== "SEDE" && reqFilial !== filialId) {
+    return res.status(403).json({
+      error: "Acesso negado: consulta de certificado restrita à própria congregação.",
+    });
+  }
+
+  try {
+    const fromAberturas = adminClient.from("aberturas_unidade");
+    if (!fromAberturas || typeof fromAberturas.select !== "function") {
+      return res.status(503).json({
+        error: "Operação bloqueada (fail-closed): tabela aberturas_unidade indisponível no SSOT.",
+        contingencyMode: true,
+        ssotVerified: false,
+      });
+    }
+
+    let query: any = fromAberturas.select("*");
+    if (query && typeof query.eq === "function") {
+      query = query.eq("filial_id", filialId);
+      if (query && typeof query.eq === "function") {
+        query = query.eq("competencia", competencia);
+      }
+    }
+    const { data: rows, error: queryErr } = await query;
+    if (queryErr) {
+      return res.status(500).json({
+        error: `Falha ao consultar certificado de abertura no SSOT: ${queryErr.message || queryErr}`,
+        ssotVerified: false,
+      });
+    }
+
+    const row = Array.isArray(rows)
+      ? rows.find(
+          (r: any) =>
+            (r.filial_id || r.filialId) === filialId &&
+            (r.competencia || "") === competencia,
+        )
+      : null;
+
+    if (!row) {
+      return res.status(404).json({
+        error: `Certificado de abertura ausente no SSOT para ${filialId}/${competencia}.`,
+        motivoBloqueio: "CERTIFICADO_AUSENTE",
+        ssotVerified: false,
+      });
+    }
+
+    const saldoFisicoRaw = row.saldo_inicial_fisico ?? row.saldoInicialFisico;
+    const saldoBancoRaw = row.saldo_inicial_banco ?? row.saldoInicialBanco;
+    const saldoTotalRaw = row.saldo_inicial ?? row.saldoInicial;
+    const docRef = String(row.documento_ref ?? row.documentoRef ?? "").trim();
+    const certificador = String(row.certificador ?? "").trim();
+    const certificadorUid = String(row.certificador_uid ?? row.certificadorUid ?? "").trim();
+    const certificadorRole = String(row.certificador_role ?? row.certificadorRole ?? "").trim();
+    const origemFonte = String(row.origem_fonte ?? row.origemFonte ?? "SSOT_OFICIAL").trim();
+    const hashCertificado = String(row.hash_certificado ?? row.hashCertificado ?? "").trim();
+    const auditLogId = String(row.audit_log_id ?? row.auditLogId ?? "").trim();
+
+    if (origemFonte === "CACHE_LOCAL" || origemFonte === "LAB_CONTINGENCIA") {
+      return res.status(422).json({
+        error: "Certificado rejeitado: origem local/contingência não autorizada como SSOT.",
+        motivoBloqueio: "CERTIFICADO_ORIGEM_NAO_OFICIAL",
+        ssotVerified: false,
+      });
+    }
+
+    if (
+      typeof saldoFisicoRaw !== "number" ||
+      !Number.isFinite(saldoFisicoRaw) ||
+      typeof saldoBancoRaw !== "number" ||
+      !Number.isFinite(saldoBancoRaw) ||
+      saldoFisicoRaw < 0 ||
+      saldoBancoRaw < 0
+    ) {
+      return res.status(422).json({
+        error: "Certificado inválido: composição explícita Caixa/Banco ausente ou negativa.",
+        motivoBloqueio: "COMPOSICAO_CAIXA_BANCO_AUSENTE",
+        ssotVerified: false,
+      });
+    }
+
+    if (typeof saldoTotalRaw === "number" && Number.isFinite(saldoTotalRaw)) {
+      if (Math.abs((saldoFisicoRaw + saldoBancoRaw) - saldoTotalRaw) > 0.01) {
+        return res.status(422).json({
+          error: "Certificado divergente: soma de Caixa + Banco difere do saldo inicial declarado.",
+          motivoBloqueio: "DIVERGENCIA_COMPOSICAO_CERTIFICADO",
+          ssotVerified: false,
+        });
+      }
+    }
+
+    const docNorm = docRef
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase();
+    if (
+      !docNorm ||
+      docNorm.includes("PENDENTE") ||
+      docNorm.includes("PROVISORIO") ||
+      docNorm.includes("FICTICIO") ||
+      docNorm.includes("CACHE_LOCAL") ||
+      docNorm.includes("MOCK")
+    ) {
+      return res.status(422).json({
+        error: "Certificado rejeitado: documentoRef formal inválido ou provisório.",
+        motivoBloqueio: "CERTIFICADO_SEM_HOMOLOGACAO_FORMAL",
+        ssotVerified: false,
+      });
+    }
+
+    if (
+      !certificador ||
+      !certificadorUid ||
+      (certificadorRole !== "TESOUREIRO" && certificadorRole !== "SEGUNDO_TESOUREIRO")
+    ) {
+      return res.status(422).json({
+        error: "Certificado rejeitado: ausência de homologação formal por Tesouraria da Sede autorizada.",
+        motivoBloqueio: "CERTIFICADOR_NAO_AUTORIZADO",
+        ssotVerified: false,
+      });
+    }
+
+    const fromAuditoria = adminClient.from("auditoria_logs");
+    let logsData: any[] = [];
+    if (fromAuditoria && typeof fromAuditoria.select === "function") {
+      const logsRes = await fromAuditoria.select("*");
+      if (logsRes?.data && Array.isArray(logsRes.data)) {
+        logsData = logsRes.data;
+      }
+    }
+    const certId = String(row.id || "");
+    const chaveComp = `${filialId}/${competencia}`;
+    const hasAuditTrail = logsData.some((log: any) => {
+      const txt = `${log.acao || ""} ${log.id || ""}`;
+      return (
+        (auditLogId && log.id === auditLogId) ||
+        (hashCertificado && txt.includes(hashCertificado)) ||
+        (certId && txt.includes(certId)) ||
+        txt.includes(chaveComp)
+      );
+    });
+
+    if (!hashCertificado && !auditLogId) {
+      return res.status(422).json({
+        error: "Certificado rejeitado: sem hash ou referência de auditoria verificável.",
+        motivoBloqueio: "TRILHA_AUDITORIA_CERTIFICADO_AUSENTE",
+        ssotVerified: false,
+      });
+    }
+
+    if (!hasAuditTrail) {
+      return res.status(422).json({
+        error: "Certificado rejeitado: trilha de auditoria oficial não encontrada no SSOT.",
+        motivoBloqueio: "TRILHA_AUDITORIA_CERTIFICADO_AUSENTE",
+        ssotVerified: false,
+      });
+    }
+
+    const certificado = {
+      id: certId,
+      filialId,
+      competencia,
+      anoExercicio: row.ano_exercicio ?? row.anoExercicio ?? Number(competencia.slice(0, 4)),
+      dataAbertura: row.data_abertura ?? row.dataAbertura ?? `${competencia}-01`,
+      saldoInicial: Math.round((saldoFisicoRaw + saldoBancoRaw) * 100) / 100,
+      saldoInicialFisico: Math.round(saldoFisicoRaw * 100) / 100,
+      saldoInicialBanco: Math.round(saldoBancoRaw * 100) / 100,
+      certificador,
+      certificadorUid,
+      certificadorRole,
+      origemFonte: origemFonte === "TRANSPORTE_HOMOLOGADO" ? "TRANSPORTE_HOMOLOGADO" : "SSOT_OFICIAL",
+      hashCertificado: hashCertificado || undefined,
+      auditLogId: auditLogId || undefined,
+      homologadoEm: row.homologado_em ?? row.homologadoEm,
+      documentoRef: docRef,
+      observacoes: row.observacoes,
+    };
+
+    return res.json({
+      status: "success",
+      ssotVerified: true,
+      contingencyMode: false,
+      certificado,
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      error: `Exceção ao validar certificado de abertura no SSOT: ${err?.message || err}`,
+      ssotVerified: false,
+    });
+  }
 });
 
 async function startServer() {

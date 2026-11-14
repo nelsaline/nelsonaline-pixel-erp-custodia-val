@@ -184,3 +184,250 @@ export function setStoredStrict<T>(key: string, value: T): void {
     );
   }
 }
+
+export type StorageDomainClass =
+  | 'CACHE_SSOT_ESPELHO'
+  | 'FILA_OFFLINE'
+  | 'SESSAO_E_UI'
+  | 'CADASTRO_LOCAL';
+
+export interface StorageKeyClassification {
+  key: string;
+  classe: StorageDomainClass;
+  fonteOficial: string;
+  podeCertificarSaldo: boolean;
+  podeHomologarAbertura: boolean;
+  podeLiberarCustodia: boolean;
+}
+
+export const STORAGE_CLASSIFICATION_MAP: Record<string, StorageKeyClassification> = {
+  st_aberturas_unidade: {
+    key: 'st_aberturas_unidade',
+    classe: 'CACHE_SSOT_ESPELHO',
+    fonteOficial: 'Supabase public.aberturas_unidade / SSOT (/api/certificados/abertura)',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_receitas: {
+    key: 'st_receitas',
+    classe: 'CACHE_SSOT_ESPELHO',
+    fonteOficial: 'Supabase public.receitas / SSOT (/api/lancamentos/receita)',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_despesas: {
+    key: 'st_despesas',
+    classe: 'CACHE_SSOT_ESPELHO',
+    fonteOficial: 'Supabase public.despesas / SSOT',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_prestacoes: {
+    key: 'st_prestacoes',
+    classe: 'CACHE_SSOT_ESPELHO',
+    fonteOficial: 'Supabase public.prestacoes_contas / SSOT (/api/prestacoes/homologar)',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_closed_months: {
+    key: 'st_closed_months',
+    classe: 'CACHE_SSOT_ESPELHO',
+    fonteOficial: 'Supabase public.prestacoes_contas (homologadas) / SSOT',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_transferencias_custodia: {
+    key: 'st_transferencias_custodia',
+    classe: 'CACHE_SSOT_ESPELHO',
+    fonteOficial: 'Supabase public.transferencias_custodia / SSOT',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_transacoes_bancarias: {
+    key: 'st_transacoes_bancarias',
+    classe: 'CACHE_SSOT_ESPELHO',
+    fonteOficial: 'Supabase public.transacoes_bancarias / SSOT',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_sync_queue: {
+    key: 'st_sync_queue',
+    classe: 'FILA_OFFLINE',
+    fonteOficial: 'Estado pendente local aguardando envio ao SSOT',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_pwa_simulated_offline: {
+    key: 'st_pwa_simulated_offline',
+    classe: 'FILA_OFFLINE',
+    fonteOficial: 'Sinalizador local de modo offline',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_current_user: {
+    key: 'st_current_user',
+    classe: 'SESSAO_E_UI',
+    fonteOficial: 'Supabase Auth + public.usuarios',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_current_filial: {
+    key: 'st_current_filial',
+    classe: 'SESSAO_E_UI',
+    fonteOficial: 'Preferência de UI vinculada ao usuário',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_active_tab: {
+    key: 'st_active_tab',
+    classe: 'SESSAO_E_UI',
+    fonteOficial: 'Preferência de UI',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_theme: {
+    key: 'st_theme',
+    classe: 'SESSAO_E_UI',
+    fonteOficial: 'Preferência de UI',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_dizimistas: {
+    key: 'st_dizimistas',
+    classe: 'CADASTRO_LOCAL',
+    fonteOficial: 'Supabase public.dizimistas / cache local',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_patrimonios: {
+    key: 'st_patrimonios',
+    classe: 'CADASTRO_LOCAL',
+    fonteOficial: 'Supabase public.patrimonios / cache local',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_contas_pagar: {
+    key: 'st_contas_pagar',
+    classe: 'CADASTRO_LOCAL',
+    fonteOficial: 'Supabase public.contas_pagar / cache local',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_orcamentos_anual: {
+    key: 'st_orcamentos_anual',
+    classe: 'CADASTRO_LOCAL',
+    fonteOficial: 'Supabase public.orcamentos_anual / cache local',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_auditoria_logs: {
+    key: 'st_auditoria_logs',
+    classe: 'CADASTRO_LOCAL',
+    fonteOficial: 'Supabase public.auditoria_logs + data/auditoria_logs.json',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  },
+  st_filiais: {
+    key: 'st_filiais',
+    classe: 'CADASTRO_LOCAL',
+    fonteOficial: 'Supabase public.igrejas / catálogo institucional',
+    podeCertificarSaldo: false,
+    podeHomologarAbertura: false,
+    podeLiberarCustodia: false
+  }
+};
+
+export interface CacheMetadata {
+  syncedAt: string;
+  ssotHash?: string;
+  source: 'SSOT' | 'LOCAL';
+}
+
+export interface CacheEnvelope<T> {
+  data: T;
+  meta: CacheMetadata;
+}
+
+export function writeCacheWithMeta<T>(key: string, data: T, meta: CacheMetadata): void {
+  setStoredStrict<CacheEnvelope<T>>(`${key}__meta`, { data, meta });
+}
+
+export function readCacheWithMeta<T>(
+  key: string,
+  validator?: (val: unknown) => val is T
+): SafeStorageReadResult<CacheEnvelope<T>> {
+  const envelopeValidator = (val: unknown): val is CacheEnvelope<T> => {
+    if (!val || typeof val !== 'object') return false;
+    const obj = val as Record<string, unknown>;
+    if (!obj.meta || typeof obj.meta !== 'object') return false;
+    const meta = obj.meta as Record<string, unknown>;
+    if (typeof meta.syncedAt !== 'string') return false;
+    if (validator && !validator(obj.data)) return false;
+    return true;
+  };
+  return readSafeStorage<CacheEnvelope<T>>(`${key}__meta`, envelopeValidator);
+}
+
+export function isCacheStale(meta: CacheMetadata | null | undefined, maxAgeMs: number, nowMs = Date.now()): boolean {
+  if (!meta || !meta.syncedAt) return true;
+  const parsed = Date.parse(meta.syncedAt);
+  if (!Number.isFinite(parsed)) return true;
+  return nowMs - parsed > maxAgeMs;
+}
+
+/**
+ * Regra explícita de fronteira Cache x SSOT:
+ * - Lista vazia armazenada localmente NÃO certifica saldo zero.
+ * - Dados locais NÃO homologam abertura, NÃO liberam custódia e NÃO substituem SSOT indisponível.
+ */
+export function assertDadosLocaisNaoSubstituemSSOT(params: {
+  key: string;
+  cacheStatus: 'FOUND' | 'MISSING' | 'ERROR';
+  itemCount?: number;
+  ssotDisponivel: boolean;
+  operacao: 'CERTIFICAR_SALDO' | 'HOMOLOGAR_ABERTURA' | 'LIBERAR_CUSTODIA' | 'CONSULTAR_SSOT';
+  stale?: boolean;
+}): { permitido: true } {
+  const { key, cacheStatus, itemCount = 0, ssotDisponivel, operacao, stale = false } = params;
+
+  if (cacheStatus === 'ERROR') {
+    throw new Error(
+      `[SAFE_STORAGE_INTEGRITY_ERROR] Cache local "${key}" corrompido ou ilegível na operação ${operacao}. Bloqueio fail-closed ativado.`
+    );
+  }
+  if (!ssotDisponivel) {
+    throw new Error(
+      `[SSOT_REQUIRED_CACHE_BLOCKED] Fonte oficial (SSOT) indisponível para "${key}" durante ${operacao}. Dados locais ou cache não substituem a fonte oficial.`
+    );
+  }
+  if (stale) {
+    throw new Error(
+      `[CACHE_DESATUALIZADO_BLOQUEADO] Cache local de "${key}" está desatualizado para ${operacao}. Ressincronização com SSOT obrigatória.`
+    );
+  }
+  if (cacheStatus === 'MISSING' || itemCount === 0) {
+    throw new Error(
+      `[CACHE_VAZIO_NAO_CERTIFICA] Chave "${key}" ausente ou vazia ([]) não certifica saldo zero nem autoriza ${operacao}. Exige confirmação explícita da fonte oficial.`
+    );
+  }
+  return { permitido: true };
+}
+

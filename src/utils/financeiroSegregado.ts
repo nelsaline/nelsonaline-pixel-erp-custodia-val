@@ -7,7 +7,9 @@ import {
   TransferenciaCustodia,
   PosicaoFinanceiraSegregada,
   ValidacaoCustodiaResult,
-  User
+  User,
+  UserRole,
+  AuditoriaLog
 } from '../types';
 import { isSedeTreasuryUser } from '../lib/permissions';
 
@@ -113,7 +115,7 @@ export interface ValidacaoIsencaoRepasseResult {
   motivoRecusa?: string;
 }
 
-const ROLES_AUTORIZADORES_ISENCAO = new Set(['TESOUREIRO', 'SEGUNDO_TESOUREIRO', 'PASTOR']);
+const ROLES_AUTORIZADORES_ISENCAO = new Set(['TESOUREIRO', 'SEGUNDO_TESOUREIRO']);
 
 export function validarAutorizacaoIsencaoRepasse(
   receita?: Partial<Receita>,
@@ -123,33 +125,53 @@ export function validarAutorizacaoIsencaoRepasse(
     return { autorizada: false, motivoRecusa: 'Flag isIsentaRepasse não solicitada.' };
   }
 
-  if (actor && !isSedeTreasuryUser(actor)) {
+  if (!actor || !actor.id?.trim()) {
+    return {
+      autorizada: false,
+      motivoRecusa: 'Ator autenticado obrigatório para autorizar isenção de repasse.'
+    };
+  }
+
+  if (!isSedeTreasuryUser(actor)) {
     return {
       autorizada: false,
       motivoRecusa: 'Permissão negada: apenas a Tesouraria da Sede pode conceder isenção excepcional de repasse.'
     };
   }
 
-  const autorizador = (receita.isencaoAutorizadaPor || '').trim();
+  if (
+    receita.isencaoAutorizadaPorUid &&
+    receita.isencaoAutorizadaPorUid.trim() !== actor.id
+  ) {
+    return {
+      autorizada: false,
+      motivoRecusa: 'UID autorizador enviado pelo cliente diverge da sessão autenticada.'
+    };
+  }
+
+  if (
+    receita.isencaoAutorizadaPorRole &&
+    receita.isencaoAutorizadaPorRole !== actor.role
+  ) {
+    return {
+      autorizada: false,
+      motivoRecusa: `Papel autorizador enviado pelo cliente (${receita.isencaoAutorizadaPorRole}) diverge da sessão autenticada.`
+    };
+  }
+
   const motivo = (receita.motivoIsencao || '').trim();
   const documentoRef = (receita.documentoRefIsencao || '').trim();
 
-  if (autorizador.length < 3) {
-    return { autorizada: false, motivoRecusa: 'Autorizador institucional obrigatório ausente.' };
-  }
   if (motivo.length < 5) {
     return { autorizada: false, motivoRecusa: 'Motivo formal e auditável da isenção é obrigatório.' };
   }
   if (documentoRef.length < 3) {
     return { autorizada: false, motivoRecusa: 'Referência documental (ata/resolução/convênio) é obrigatória.' };
   }
-  if (
-    receita.isencaoAutorizadaPorRole &&
-    !ROLES_AUTORIZADORES_ISENCAO.has(receita.isencaoAutorizadaPorRole)
-  ) {
+  if (!ROLES_AUTORIZADORES_ISENCAO.has(actor.role)) {
     return {
       autorizada: false,
-      motivoRecusa: `Perfil autorizador sem alçada institucional (${receita.isencaoAutorizadaPorRole}).`
+      motivoRecusa: `Perfil autorizador sem alçada institucional (${actor.role}).`
     };
   }
 
@@ -160,17 +182,28 @@ export function isReceitaIsentaRepasse(categoria?: string, _descricao?: string, 
   const cat = normalizarTexto(categoria || '');
 
   // 1. Verificação estruturada exata contra o rol oficial de categorias isentas
-  // (VENDAS / CANTINA e EVENTOS / CANTINA foram removidas: exigem autorização institucional explícita)
   if (CATEGORIAS_ISENTAS_REPASSE_OFICIAIS.includes(cat)) {
     return true;
   }
 
-  // 2. Exceção por flag explícita só é aceita com governança completa (autorizador, papel, motivo e documentoRef)
+  // 2. Exceção por flag explícita em registro persistido exige carimbo completo de autorizador Sede + documento
   if (receita && receita.isIsentaRepasse === true) {
-    return validarAutorizacaoIsencaoRepasse(receita).autorizada;
+    const uid = (receita.isencaoAutorizadaPorUid || '').trim();
+    const role = receita.isencaoAutorizadaPorRole;
+    const autorizador = (receita.isencaoAutorizadaPor || '').trim();
+    const motivo = (receita.motivoIsencao || '').trim();
+    const docRef = (receita.documentoRefIsencao || '').trim();
+    return Boolean(
+      uid.length >= 2 &&
+        role &&
+        ROLES_AUTORIZADORES_ISENCAO.has(role) &&
+        autorizador.length >= 3 &&
+        motivo.length >= 5 &&
+        docRef.length >= 3
+    );
   }
 
-  // Descrição textual avulsa jamais confere poder isentivo (eliminação rigorosa de correspondência parcial)
+  // Descrição textual avulsa jamais confere poder isentivo
   return false;
 }
 
@@ -233,8 +266,17 @@ export interface ValidacaoCertificadoAberturaResult {
   motivoBloqueio?: string;
 }
 
+export interface ValidacaoCertificadoOptions {
+  expectedFilialId?: string;
+  expectedCompetencia?: string;
+  requireOfficialOrigin?: boolean;
+  requireCertificadorAutorizado?: boolean;
+  auditLogs?: AuditoriaLog[];
+}
+
 export function validarCertificadoAbertura(
-  abertura?: AberturaFinanceiraUnidade | null
+  abertura?: AberturaFinanceiraUnidade | null,
+  options?: ValidacaoCertificadoOptions
 ): ValidacaoCertificadoAberturaResult {
   if (!abertura) {
     return {
@@ -246,6 +288,43 @@ export function validarCertificadoAbertura(
     };
   }
 
+  if (options?.expectedFilialId && abertura.filialId !== options.expectedFilialId) {
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'UNIDADE_CERTIFICADO_DIVERGENTE_BLOQUEADO',
+      motivoBloqueio: 'UNIDADE_CERTIFICADO_DIVERGENTE'
+    };
+  }
+
+  if (options?.expectedCompetencia && abertura.competencia !== options.expectedCompetencia) {
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'COMPETENCIA_CERTIFICADO_DIVERGENTE_BLOQUEADO',
+      motivoBloqueio: 'COMPETENCIA_CERTIFICADO_DIVERGENTE'
+    };
+  }
+
+  const docRefNorm = normalizarTexto(abertura.documentoRef || '');
+
+  if (
+    abertura.origemFonte === 'CACHE_LOCAL' ||
+    docRefNorm.includes('FICTICIO') ||
+    docRefNorm.includes('CACHE_LOCAL') ||
+    docRefNorm.includes('MOCK')
+  ) {
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'ORIGEM_NAO_OFICIAL_BLOQUEADO',
+      motivoBloqueio: 'CERTIFICADO_ORIGEM_NAO_OFICIAL'
+    };
+  }
+
   const temComposicaoExplicita =
     typeof abertura.saldoInicialFisico === 'number' &&
     Number.isFinite(abertura.saldoInicialFisico) &&
@@ -253,7 +332,6 @@ export function validarCertificadoAbertura(
     Number.isFinite(abertura.saldoInicialBanco);
 
   if (!temComposicaoExplicita) {
-    // Regra estrita Frente A: saldo agregado (mesmo igual a zero) NÃO comprova Caixa=0 e Banco=0 sem composição explícita
     return {
       valido: false,
       saldoFisico: 0,
@@ -290,11 +368,23 @@ export function validarCertificadoAbertura(
     }
   }
 
-  const docRefNorm = normalizarTexto(abertura.documentoRef || '');
   const certNorm = normalizarTexto(abertura.certificador || '');
   const certificadorExplicitamenteInvalido =
     abertura.certificador !== undefined &&
     (!certNorm || certNorm.includes('PENDENTE') || certNorm.includes('PROVISORIO'));
+
+  if (
+    abertura.certificadorRole &&
+    !ROLES_AUTORIZADORES_ISENCAO.has(abertura.certificadorRole)
+  ) {
+    return {
+      valido: false,
+      saldoFisico: 0,
+      saldoBanco: 0,
+      origemSaldoInicial: 'CERTIFICADOR_SEM_ALCADA_BLOQUEADO',
+      motivoBloqueio: 'CERTIFICADOR_SEM_ALCADA'
+    };
+  }
 
   if (
     !docRefNorm ||
@@ -309,6 +399,65 @@ export function validarCertificadoAbertura(
       origemSaldoInicial: 'CERTIFICADO_SEM_HOMOLOGACAO_BLOQUEADO',
       motivoBloqueio: 'CERTIFICADO_SEM_HOMOLOGACAO_FORMAL'
     };
+  }
+
+  if (options?.requireCertificadorAutorizado) {
+    if (
+      !certNorm ||
+      !(abertura.certificadorUid || '').trim() ||
+      !abertura.certificadorRole ||
+      !ROLES_AUTORIZADORES_ISENCAO.has(abertura.certificadorRole)
+    ) {
+      return {
+        valido: false,
+        saldoFisico: 0,
+        saldoBanco: 0,
+        origemSaldoInicial: 'CERTIFICADOR_NAO_AUTORIZADO_BLOQUEADO',
+        motivoBloqueio: 'CERTIFICADOR_NAO_AUTORIZADO'
+      };
+    }
+  }
+
+  if (options?.requireOfficialOrigin) {
+    const origemOficialValida =
+      abertura.origemFonte === 'SSOT_OFICIAL' ||
+      abertura.origemFonte === 'TRANSPORTE_HOMOLOGADO';
+    if (
+      !origemOficialValida ||
+      !(abertura.certificadorUid || '').trim() ||
+      !abertura.certificadorRole ||
+      !ROLES_AUTORIZADORES_ISENCAO.has(abertura.certificadorRole)
+    ) {
+      return {
+        valido: false,
+        saldoFisico: 0,
+        saldoBanco: 0,
+        origemSaldoInicial: 'ORIGEM_SSOT_NAO_COMPROVADA_BLOQUEADO',
+        motivoBloqueio: 'ORIGEM_SSOT_NAO_COMPROVADA'
+      };
+    }
+  }
+
+  if (options?.auditLogs) {
+    const chaveUnidadeComp = `${abertura.filialId}/${abertura.competencia || ''}`;
+    const temTrilha = options.auditLogs.some(log => {
+      const txt = `${log.acao || ''} ${log.id || ''}`;
+      return (
+        (abertura.auditLogId && log.id === abertura.auditLogId) ||
+        (abertura.hashCertificado && txt.includes(abertura.hashCertificado)) ||
+        txt.includes(abertura.id) ||
+        txt.includes(chaveUnidadeComp)
+      );
+    });
+    if (!temTrilha) {
+      return {
+        valido: false,
+        saldoFisico: 0,
+        saldoBanco: 0,
+        origemSaldoInicial: 'TRILHA_AUDITORIA_CERTIFICADO_AUSENTE_BLOQUEADO',
+        motivoBloqueio: 'TRILHA_AUDITORIA_CERTIFICADO_AUSENTE'
+      };
+    }
   }
 
   return {
@@ -375,6 +524,7 @@ export function calcularPosicaoFinanceiraSegregada(params: {
   despesas: Despesa[];
   aberturas?: AberturaFinanceiraUnidade[];
   prestacoes?: PrestacaoContas[];
+  closedMonths?: string[];
   transferenciasInternas?: TransferenciaCustodia[];
   creditoAdiantamentoSolicitado?: number;
   _visitedMonths?: Set<string>;
@@ -386,12 +536,13 @@ export function calcularPosicaoFinanceiraSegregada(params: {
     despesas,
     aberturas = [],
     prestacoes = [],
+    closedMonths = [],
     transferenciasInternas = [],
     creditoAdiantamentoSolicitado = 0,
     _visitedMonths = new Set<string>()
   } = params;
 
-  // 1. Resolução do Saldo Inicial Certificado ou Transportado M -> M+1
+  // 1. Resolução do Saldo Inicial Certificado ou Transportado M -> M+1 (sem limite temporal hardcoded)
   let saldoInicialFisico = 0;
   let saldoInicialBanco = 0;
   let origemSaldoInicial = 'Abertura Inicial';
@@ -421,6 +572,7 @@ export function calcularPosicaoFinanceiraSegregada(params: {
           despesas: [],
           aberturas,
           prestacoes,
+          closedMonths,
           transferenciasInternas: [],
           creditoAdiantamentoSolicitado: 0,
           _visitedMonths
@@ -441,16 +593,12 @@ export function calcularPosicaoFinanceiraSegregada(params: {
     const aberturaExata = aberturas.find(
       a => a.filialId === filialId && a.competencia === mesReferencia
     );
-    const aberturaLegada = aberturas.find(
-      a =>
-        a.filialId === filialId &&
-        !a.competencia &&
-        mesReferencia.startsWith(String(a.anoExercicio || 2026))
-    );
-    const aberturaCorrespondente = aberturaExata || aberturaLegada;
 
-    if (aberturaCorrespondente) {
-      const checkCert = validarCertificadoAbertura(aberturaCorrespondente);
+    if (aberturaExata) {
+      const checkCert = validarCertificadoAbertura(aberturaExata, {
+        expectedFilialId: filialId,
+        expectedCompetencia: mesReferencia
+      });
       if (checkCert.valido) {
         saldoInicialFisico = checkCert.saldoFisico;
         saldoInicialBanco = checkCert.saldoBanco;
@@ -463,9 +611,21 @@ export function calcularPosicaoFinanceiraSegregada(params: {
         bloqueioAbertura = true;
         motivoBloqueio = checkCert.motivoBloqueio;
       }
-    } else if (mesReferencia > '2026-11' && _visitedMonths.size < 24 && !_visitedMonths.has(mesReferencia)) {
+    } else {
       const mesAnterior = getMesAnterior(mesReferencia);
-      if (mesAnterior) {
+      const existeAberturaAnterior = Boolean(
+        mesAnterior &&
+          aberturas.some(
+            a => a.filialId === filialId && a.competencia && a.competencia < mesReferencia
+          )
+      );
+
+      if (
+        mesAnterior &&
+        existeAberturaAnterior &&
+        _visitedMonths.size < 24 &&
+        !_visitedMonths.has(mesReferencia)
+      ) {
         const nextVisited = new Set(_visitedMonths);
         nextVisited.add(mesReferencia);
         const posAnterior = calcularPosicaoFinanceiraSegregada({
@@ -475,30 +635,50 @@ export function calcularPosicaoFinanceiraSegregada(params: {
           despesas,
           aberturas,
           prestacoes,
+          closedMonths,
           transferenciasInternas,
           creditoAdiantamentoSolicitado: 0,
           _visitedMonths: nextVisited
         });
+        const origemFechadaOuHomologada = isCompetenciaFechada(
+          mesAnterior,
+          filialId,
+          closedMonths,
+          prestacoes
+        );
+        const prestacaoOrigem = prestacoes.find(
+          p => p.filialId === filialId && p.mesReferencia === mesAnterior
+        );
+
         if (posAnterior.bloqueioAbertura) {
           saldoInicialFisico = 0;
           saldoInicialBanco = 0;
           origemSaldoInicial = posAnterior.origemSaldoInicial || 'CERTIFICADO_AUSENTE_BLOQUEADO';
           bloqueioAbertura = true;
           motivoBloqueio = posAnterior.motivoBloqueio || 'CERTIFICADO_AUSENTE';
+        } else if (!origemFechadaOuHomologada) {
+          // Regra independente de mês/ano: competência de origem não homologada não transporta saldo para M+1
+          saldoInicialFisico = 0;
+          saldoInicialBanco = 0;
+          origemSaldoInicial = 'CERTIFICADO_AUSENTE_BLOQUEADO';
+          bloqueioAbertura = true;
+          motivoBloqueio = prestacaoOrigem
+            ? 'COMPETENCIA_ORIGEM_NAO_HOMOLOGADA'
+            : 'CERTIFICADO_AUSENTE';
         } else {
           saldoInicialFisico = round2(posAnterior.saldoAtualFisico);
           saldoInicialBanco = round2(posAnterior.saldoAtualBanco);
           origemSaldoInicial = `Transporte ${mesAnterior}`;
           bloqueioAbertura = false;
         }
+      } else {
+        // Fail-closed estrito: ausência de certificado válido bloqueia o saldo inicial com status explícito
+        saldoInicialFisico = 0;
+        saldoInicialBanco = 0;
+        origemSaldoInicial = 'CERTIFICADO_AUSENTE_BLOQUEADO';
+        bloqueioAbertura = true;
+        motivoBloqueio = 'CERTIFICADO_AUSENTE';
       }
-    } else {
-      // Fail-closed estrito: ausência de certificado válido bloqueia o saldo inicial com status explícito
-      saldoInicialFisico = 0;
-      saldoInicialBanco = 0;
-      origemSaldoInicial = 'CERTIFICADO_AUSENTE_BLOQUEADO';
-      bloqueioAbertura = true;
-      motivoBloqueio = 'CERTIFICADO_AUSENTE';
     }
   }
 
@@ -823,7 +1003,12 @@ export function validarTransferenciaCustodia(params: {
 
 export function gerarAberturaTransporteMensal(
   posicaoAtual: PosicaoFinanceiraSegregada,
-  certificador: string
+  certificador: string,
+  meta?: {
+    uid?: string;
+    role?: UserRole;
+    hashIntegridade?: string;
+  }
 ): AberturaFinanceiraUnidade | null {
   if (posicaoAtual.bloqueioAbertura || !(certificador || '').trim()) {
     // Fail-closed estrito: competência com abertura bloqueada/não certificada não pode gerar transporte M -> M+1
@@ -845,6 +1030,11 @@ export function gerarAberturaTransporteMensal(
     saldoInicialFisico: saldoFisico,
     saldoInicialBanco: saldoBanco,
     certificador,
+    certificadorUid: meta?.uid,
+    certificadorRole: meta?.role,
+    origemFonte: 'TRANSPORTE_HOMOLOGADO',
+    hashCertificado: meta?.hashIntegridade,
+    homologadoEm: new Date().toISOString(),
     documentoRef: `Transporte Homologado ${posicaoAtual.mesReferencia} → ${proximaCompetencia}`,
     observacoes: `Saldos transportados automaticamente no fechamento de ${posicaoAtual.mesReferencia} (Físico: R$ ${saldoFisico.toFixed(2)} | Banco: R$ ${saldoBanco.toFixed(2)}).`
   };

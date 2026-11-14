@@ -54,6 +54,7 @@ export default function PrestacoesList({
   despesas,
   aberturas = [],
   transferenciasCustodia = [],
+  closedMonths = [],
   filiais
 }: PrestacoesListProps) {
   const { competenciaAtiva } = useCompetencia();
@@ -92,6 +93,7 @@ export default function PrestacoesList({
     despesas,
     aberturas,
     prestacoes,
+    closedMonths,
     transferenciasInternas: transferenciasCustodia
   });
 

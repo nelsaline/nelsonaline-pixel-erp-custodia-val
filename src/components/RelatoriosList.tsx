@@ -79,6 +79,7 @@ export default function RelatoriosList({
     despesas,
     aberturas,
     prestacoes,
+    closedMonths,
     transferenciasInternas: transferenciasCustodia
   });
 

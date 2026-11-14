@@ -6,6 +6,9 @@ export interface SyncStatus {
   isSyncing: boolean;
   formattedLastSuccessfulSync: string;
   storageError?: string;
+  lastSyncError?: string;
+  hasSyncDivergence: boolean;
+  divergenceReason?: string;
 }
 
 class SyncService {
@@ -14,14 +17,20 @@ class SyncService {
   private isSimulatedOffline = false;
   private lastSync = new Date().toLocaleTimeString('pt-BR');
   private storageError: string | undefined;
+  private lastSyncError: string | undefined;
+  private divergenceReason: string | undefined;
 
   constructor() {
     if (typeof window !== 'undefined') {
       const queueRes = readSafeStorage<any[]>('st_sync_queue', Array.isArray);
       if (queueRes.status === 'FOUND') {
         this.pendingQueue = queueRes.data;
+        if (this.pendingQueue.length > 0) {
+          this.divergenceReason = `${this.pendingQueue.length} item(ns) na fila offline aguardando confirmação do SSOT.`;
+        }
       } else if (queueRes.status === 'ERROR') {
         this.storageError = queueRes.message;
+        this.divergenceReason = `Erro de integridade na fila offline: ${queueRes.message}`;
         console.error('[SYNC_SERVICE_INTEGRITY_ERROR]', queueRes.message);
       }
       const simRes = rawStorageGet('st_pwa_simulated_offline');
@@ -45,6 +54,7 @@ class SyncService {
       }
     }
     this.pendingQueue = nextQueue;
+    this.divergenceReason = `${nextQueue.length} item(ns) pendente(s) localmente sem confirmação do SSOT.`;
   }
 
   setSimulatedOffline(value: boolean, _user?: any, _filialId?: string): void {
@@ -58,8 +68,40 @@ class SyncService {
     }
   }
 
+  validateSyncWithSSOT(params: {
+    ssotAvailable: boolean;
+    ssotHash?: string;
+    localHash?: string;
+  }): { synchronized: boolean; divergent: boolean; reason?: string } {
+    if (this.storageError) {
+      this.divergenceReason = this.storageError;
+      return { synchronized: false, divergent: true, reason: this.storageError };
+    }
+    if (!params.ssotAvailable) {
+      const reason = 'Fonte oficial (SSOT) indisponível: estado local não pode ser confirmado como sincronizado.';
+      this.divergenceReason = reason;
+      return { synchronized: false, divergent: true, reason };
+    }
+    if (this.pendingQueue.length > 0) {
+      const reason = `Existem ${this.pendingQueue.length} operação(ões) na fila offline pendentes de sincronização.`;
+      this.divergenceReason = reason;
+      return { synchronized: false, divergent: true, reason };
+    }
+    if (params.ssotHash && params.localHash && params.ssotHash !== params.localHash) {
+      const reason = `Divergência de integridade entre cache local (${params.localHash}) e SSOT (${params.ssotHash}).`;
+      this.divergenceReason = reason;
+      return { synchronized: false, divergent: true, reason };
+    }
+    this.divergenceReason = undefined;
+    this.lastSyncError = undefined;
+    return { synchronized: true, divergent: false };
+  }
+
   getStatus(): SyncStatus {
-    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    const isOnline =
+      typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+        ? navigator.onLine
+        : true;
     let state: SyncStatus['state'] = 'ONLINE';
     if (this.isSimulatedOffline) {
       state = 'CONTINGENCY_TEST';
@@ -67,20 +109,53 @@ class SyncService {
       state = 'OFFLINE_REAL';
     }
 
+    const hasSyncDivergence = Boolean(
+      this.storageError || this.lastSyncError || this.divergenceReason || this.pendingQueue.length > 0
+    );
+
     return {
       state,
       pendingQueueCount: this.pendingQueue.length,
       isSyncing: this.isSyncing,
       formattedLastSuccessfulSync: this.lastSync,
-      storageError: this.storageError
+      storageError: this.storageError,
+      lastSyncError: this.lastSyncError,
+      hasSyncDivergence,
+      divergenceReason: this.divergenceReason
     };
   }
 
-  async triggerSync(_user?: any, _filialId?: string): Promise<void> {
+  async triggerSync(
+    _user?: any,
+    _filialId?: string,
+    remoteSyncFn?: (queue: any[]) => Promise<{ ok: boolean; error?: string }>
+  ): Promise<void> {
     if (this.isSyncing) return;
     this.isSyncing = true;
     try {
-      await new Promise(r => setTimeout(r, 600));
+      const isOnline =
+        typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+          ? navigator.onLine
+          : true;
+      if (this.isSimulatedOffline || !isOnline) {
+        const msg = 'Sincronização bloqueada: dispositivo em modo offline. Fila local preservada.';
+        this.lastSyncError = msg;
+        this.divergenceReason = msg;
+        throw new Error(`[SYNC_OFFLINE_BLOCKED] ${msg}`);
+      }
+
+      if (remoteSyncFn) {
+        const remoteRes = await remoteSyncFn(this.pendingQueue);
+        if (!remoteRes.ok) {
+          const msg = remoteRes.error || 'Falha ao confirmar sincronização com o SSOT remoto.';
+          this.lastSyncError = msg;
+          this.divergenceReason = msg;
+          throw new Error(`[SYNC_REMOTE_ERROR] ${msg}`);
+        }
+      } else {
+        await new Promise(r => setTimeout(r, 100));
+      }
+
       if (typeof window !== 'undefined') {
         const res = writeSafeStorage('st_sync_queue', []);
         if (res.ok === false) {
@@ -89,6 +164,8 @@ class SyncService {
         }
       }
       this.pendingQueue = [];
+      this.lastSyncError = undefined;
+      this.divergenceReason = undefined;
       this.lastSync = new Date().toLocaleTimeString('pt-BR');
     } finally {
       this.isSyncing = false;
@@ -97,3 +174,4 @@ class SyncService {
 }
 
 export const syncService = new SyncService();
+

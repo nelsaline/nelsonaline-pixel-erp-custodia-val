@@ -281,7 +281,7 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
         descricao: 'L1 Original Caixa'
       });
 
-      const { original: e1, substituta: l2 } = await databaseService.retificarDespesa(
+      const { original: e1Original, estorno: e1Comp, substituta: l2 } = await databaseService.retificarDespesa(
         l1.id,
         'Pagamento real foi R$ 80,00 via PIX',
         f10Tes.name,
@@ -293,29 +293,19 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
         sedeTes
       );
 
-      expect(e1.cancelado).toBe(true);
-      expect(e1.statusContabil).toBe('RETIFICADO');
+      expect(e1Original.cancelado).toBe(true);
+      expect(e1Original.statusContabil).toBe('RETIFICADO');
+      expect(e1Comp.cancelado).toBe(true);
+      expect(e1Comp.statusContabil).toBe('ESTORNO');
+      expect(e1Comp.valor).toBe(-100);
       expect(l2?.meioFinanceiro).toBe('CONTA_BANCARIA');
       expect(l2?.valor).toBe(80);
-
-      const orphanEstorno: Despesa = {
-        id: 'des_estorno_orfao',
-        data: '2026-11-06',
-        filialId: 'FILIAL_10',
-        categoria: 'Manutenção',
-        valor: -100,
-        formaPagamento: 'Dinheiro',
-        meioFinanceiro: 'CAIXA_FISICO',
-        status: 'Efetivado',
-        statusContabil: 'ESTORNO',
-        descricao: 'E1 compensatório explícito'
-      };
 
       const posNov = calcularPosicaoFinanceiraSegregada({
         filialId: 'FILIAL_10',
         mesReferencia: '2026-11',
         receitas: await databaseService.getReceitas(),
-        despesas: [...(await databaseService.getDespesas()), orphanEstorno],
+        despesas: await databaseService.getDespesas(),
         aberturas: await databaseService.getAberturas()
       });
 
@@ -350,7 +340,7 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
   });
 
   describe('FRENTE D — Isenção de Repasse e Governança Institucional', () => {
-    it('D1. Bloqueia isenção sem documentoRefIsencao ou sem alçada Sede e grava trilha de auditoria', async () => {
+    it('D1. Rejeita isenção sem documentoRefIsencao ou sem alçada Sede (sem persistir operação irregular) e grava trilha de auditoria', async () => {
       const sedeTes = getUser('u_sede_tes');
       const f10Tes = getUser('u_aline_f10');
 
@@ -366,33 +356,28 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
       );
       expect(checkFilial.autorizada).toBe(false);
 
-      const recManipulada = await databaseService.addReceita(
-        {
-          data: '2026-11-10',
-          filialId: 'FILIAL_10',
-          categoria: 'Vendas / Cantina',
-          valor: 1000,
-          formaPagamento: 'PIX',
-          meioFinanceiro: 'CONTA_BANCARIA',
-          descricao: 'Cantina sem autorização formal',
-          isIsentaRepasse: true,
-          isencaoAutorizadaPor: 'Alguém',
-          motivoIsencao: 'Motivo sem ata'
-        },
-        sedeTes
-      );
-      expect(recManipulada.isIsentaRepasse).toBe(false);
-      expect(recManipulada.documentoRefIsencao).toBeUndefined();
+      const receitasAntes = await databaseService.getReceitas();
 
-      const posCantina = calcularPosicaoFinanceiraSegregada({
-        filialId: 'FILIAL_10',
-        mesReferencia: '2026-11',
-        receitas: [recManipulada],
-        despesas: [],
-        aberturas: await databaseService.getAberturas()
-      });
-      expect(posCantina.baseCalculoRepasse).toBe(1000);
-      expect(posCantina.repasseDevidoBruto).toBe(300);
+      await expect(
+        databaseService.addReceita(
+          {
+            data: '2026-11-10',
+            filialId: 'FILIAL_10',
+            categoria: 'Vendas / Cantina',
+            valor: 1000,
+            formaPagamento: 'PIX',
+            meioFinanceiro: 'CONTA_BANCARIA',
+            descricao: 'Cantina sem autorização formal',
+            isIsentaRepasse: true,
+            isencaoAutorizadaPor: 'Alguém',
+            motivoIsencao: 'Motivo sem ata'
+          },
+          sedeTes
+        )
+      ).rejects.toThrow(/Isenção de repasse rejeitada/i);
+
+      // Operação irregular não é silenciosamente convertida nem persistida
+      expect((await databaseService.getReceitas()).length).toBe(receitasAntes.length);
 
       const recAutorizada = await databaseService.addReceita(
         {
@@ -404,13 +389,14 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
           meioFinanceiro: 'CONTA_BANCARIA',
           descricao: 'Cantina pró-construção autorizada',
           isIsentaRepasse: true,
-          isencaoAutorizadaPor: sedeTes.name,
+          isencaoAutorizadaPor: 'Payload Cliente Ignorado',
           motivoIsencao: 'Resolução Diretoria para arrecadação pró-templo',
           documentoRefIsencao: 'Resolução SEDE nº 14/2026'
         },
         sedeTes
       );
       expect(recAutorizada.isIsentaRepasse).toBe(true);
+      expect(recAutorizada.isencaoAutorizadaPor).toBe(sedeTes.name);
       expect(recAutorizada.isencaoAutorizadaPorUid).toBe(sedeTes.id);
       expect(recAutorizada.isencaoAutorizadaPorRole).toBe(sedeTes.role);
 
@@ -419,7 +405,7 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
       expect(logs.some(l => l.acao.includes('[ISENÇÃO REPASSE AUTORIZADA]'))).toBe(true);
     });
 
-    it('D2. Backend /api/lancamentos/receita remove flag sem documentoRefIsencao e aceita com governança completa', async () => {
+    it('D2. Backend /api/lancamentos/receita rejeita tentativa sem documentoRefIsencao (HTTP 400) e aceita com governança completa carimbando sessão', async () => {
       const sedeRow = {
         id: 'u_sede_tes',
         uid: 'u_sede_tes',
@@ -467,10 +453,9 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
           }
         })
       });
-      expect(resSemDoc.status).toBe(200);
+      expect(resSemDoc.status).toBe(400);
       const bodySemDoc = await resSemDoc.json();
-      expect(bodySemDoc.receita.isIsentaRepasse).toBe(false);
-      expect(bodySemDoc.receita.documentoRefIsencao).toBeUndefined();
+      expect(bodySemDoc.ssotPersisted).toBe(false);
 
       const resComDoc = await fetch(`${baseUrl}/api/lancamentos/receita`, {
         method: 'POST',
@@ -485,7 +470,7 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
             valor: 250,
             categoria: 'Outras Entradas',
             isIsentaRepasse: true,
-            isencaoAutorizadaPor: 'Tesouraria Sede AD Brás PB',
+            isencaoAutorizadaPor: 'Autorizador Forjado pelo Cliente',
             motivoIsencao: 'Convênio assistencial homologado',
             documentoRefIsencao: 'Ata nº 2026/11'
           }
@@ -494,7 +479,9 @@ describe('HYDROGEN — Fechamento das Lacunas do Motor de Custódia e Repasse', 
       expect(resComDoc.status).toBe(200);
       const bodyComDoc = await resComDoc.json();
       expect(bodyComDoc.receita.isIsentaRepasse).toBe(true);
+      expect(bodyComDoc.receita.isencaoAutorizadaPor).toBe('Tesouraria Sede AD Brás PB');
       expect(bodyComDoc.receita.isencaoAutorizadaPorUid).toBe('u_sede_tes');
+      expect(bodyComDoc.receita.isencaoAutorizadaPorRole).toBe('TESOUREIRO');
       expect(bodyComDoc.receita.documentoRefIsencao).toBe('Ata nº 2026/11');
     });
   });

@@ -236,6 +236,12 @@ export interface AberturaFinanceiraUnidade {
   saldoInicialFisico?: number;
   saldoInicialBanco?: number;
   certificador?: string;
+  certificadorUid?: string;
+  certificadorRole?: UserRole;
+  origemFonte?: 'SSOT_OFICIAL' | 'TRANSPORTE_HOMOLOGADO' | 'LAB_CONTINGENCIA' | 'CACHE_LOCAL';
+  hashCertificado?: string;
+  auditLogId?: string;
+  homologadoEm?: string;
   documentoRef?: string;
   observacoes?: string;
 }
@@ -247,6 +253,10 @@ export interface SaldoInicialCertificado {
   saldoFisico: number; // Ex: 57.30
   saldoBanco: number;  // Ex: 0.00
   certificador: string;
+  certificadorUid?: string;
+  certificadorRole?: UserRole;
+  origemFonte?: string;
+  hashCertificado?: string;
   dataCertificacao: string;
   documentoRef: string;
   observacoes?: string;
