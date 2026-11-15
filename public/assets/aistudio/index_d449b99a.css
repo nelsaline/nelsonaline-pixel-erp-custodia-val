@@ -1,0 +1,168 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+@variant dark (&:where(.dark, .dark *));
+
+/* Garante o contraste correto de cores nas opções dos seletores (pastas suspensas) no modo claro e escuro */
+select option {
+  background-color: #ffffff !important;
+  color: #1e293b !important; /* slate-800 */
+}
+
+.dark select option,
+html.dark select option,
+:where(.dark) select option {
+  background-color: #0f172a !important; /* slate-900 */
+  color: #f1f5f9 !important; /* slate-100 */
+}
+
+/* Regras de Impressão movidas para src/styles/PrintBase.css via PrintService */
+
+/* ==========================================================================
+   GLOBAL RESPONSIVENESS AND MOBILE ADAPTATION RULESET (320px - 768px)
+   ========================================================================== */
+
+/* 1. Eliminate any horizontal overflow (overflow-x) on outer viewport levels */
+html, body, #root {
+  max-width: 100% !important;
+  width: 100% !important;
+  overflow-x: hidden !important;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* 2. Prevent text and headings from escaping card layouts using safe word wrap */
+p, h1, h2, h3, h4, h5, h6, .text-wrap-safe {
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+}
+
+/* 3. Ensure no fixed viewport widths or overflowing screens */
+.w-screen, .min-w-screen {
+  max-width: 100% !important;
+  width: 100% !important;
+}
+
+/* 4. Complete responsive audit for all Modais in the ERP system:
+   Forces safe bounds, maximum height to fit screen, and vertical scrolling */
+.fixed.inset-0.z-50, .fixed.inset-0.z-40 {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0.5rem !important;
+  overflow: auto !important;
+  backdrop-filter: blur(4px);
+}
+
+/* Modal Inner Card safe bounds and scrollability */
+.fixed.inset-0.z-50 > div, .fixed.inset-0.z-40 > div,
+.fixed.inset-0.bg-slate-900\/60 > div, .fixed.inset-0.bg-slate-950\/50 > div,
+.fixed.inset-0.bg-slate-950\/60 > div {
+  max-width: 100% !important;
+  width: 100% !important;
+  max-height: calc(100vh - 2rem) !important;
+  overflow-y: auto !important;
+  border-radius: 1rem !important;
+}
+
+/* 5. Double-check table overflow container safety:
+   Automatically containerize any tables to avoid layout break */
+div:has(> table), 
+.table-container,
+[id*="table-wrapper"],
+.overflow-x-auto {
+  overflow-x: auto !important;
+  max-width: 100% !important;
+  width: 100% !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Force table cells to display professionally without ugly character wrapping */
+table {
+  width: 100% !important;
+  max-width: 100% !important;
+  border-collapse: collapse !important;
+  table-layout: auto !important;
+}
+
+table th, table td {
+  overflow-wrap: normal !important;
+  word-break: keep-all !important;
+  white-space: nowrap !important; /* Keep columns aligned and integrated on a single line */
+}
+
+/* Allow text wrapping only on selected columns (e.g. description/remarks) where needed */
+.cell-wrap, table td.cell-wrap, table th.cell-wrap {
+  white-space: normal !important;
+  word-break: normal !important;
+  overflow-wrap: break-word !important;
+}
+
+/* 6. Dynamic Responsive Overrides for grids and flexboxes under 768px */
+@media (max-width: 768px) {
+  /* Prevent fixed pixel widths from stretching layouts on small mobile viewports */
+  [class*="w-[3"], [class*="w-[4"], [class*="w-[5"], [class*="w-[6"], [class*="w-[7"], [class*="w-[8"], [class*="min-w-["] {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* Force wrap on flex layouts that shouldn't scroll */
+  .flex:not(.overflow-x-auto) {
+    flex-wrap: wrap !important;
+  }
+
+  /* Force grid layouts to single column for flawless mobile reading */
+  .grid:not(.grid-cols-2-strict) {
+    grid-template-cols: repeat(1, minmax(0, 1fr)) !important;
+  }
+
+  /* Except for strict 2-column or 3-column micro-grids (e.g. key-values, fast actions) */
+  .grid-cols-2-strict {
+    grid-template-cols: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  /* Automatically adjust mobile padding on large containers */
+  main, .page-container, #root > div > div > main {
+    padding-bottom: 7.5rem !important; /* Prevents bottom navigation overlap completely */
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+  }
+
+  /* Ensure fixed items like overlays don't exceed viewport */
+  .fixed {
+    max-width: 100vw !important;
+  }
+}
+
+/* 7. Print Overrides to prevent scrollbars and text collisions in PDF export */
+@media print {
+  div:has(> table), 
+  .table-container,
+  [id*="table-wrapper"],
+  .overflow-x-auto,
+  .overflow-auto,
+  .overflow-x-scroll {
+    overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
+    max-width: 100% !important;
+  }
+
+  table {
+    table-layout: fixed !important;
+    width: 100% !important;
+  }
+
+  table th, table td {
+    white-space: normal !important;
+    word-break: break-word !important;
+    overflow-wrap: break-word !important;
+  }
+}
+
