@@ -16,7 +16,19 @@ import {
   TransferenciaCustodia,
   SessaoApuracaoCulto,
   SaldoInicialCertificado,
-  ConviteInstitucional
+  ConviteInstitucional,
+  MovimentacaoCustodia,
+  FechamentoCulto,
+  SolicitacaoRetificacao,
+  RepasseInstitucionalRecebido,
+  ExcecaoRepasse,
+  TransferenciaEmergencialSede,
+  FechamentoFinanceiroUnidade,
+  PatrimonioFoto,
+  InventarioAnual,
+  ComprovanteEstado,
+  ComprovanteTipo,
+  MeioFinanceiro
 } from '../types';
 import {
   initialReceitas,
@@ -104,6 +116,35 @@ function setStored<T>(key: string, value: T): void {
   setStoredStrict(key, value);
   notifySubscribers();
 }
+
+export const safeStorage = {
+  getItem(key: string): string | null {
+    try {
+      const val = getStoredStrict<unknown>(key, {
+        labFallback: null,
+        isCriticalFinancial: false,
+        isProduction: isProductionRuntime()
+      });
+      if (val === null || val === undefined) return null;
+      return typeof val === 'string' ? val : JSON.stringify(val);
+    } catch {
+      return null;
+    }
+  },
+  setItem(key: string, value: string): void {
+    try {
+      const parsed = JSON.parse(value);
+      setStoredStrict(key, parsed);
+    } catch {
+      setStoredStrict(key, value);
+    }
+  },
+  removeItem(key: string): void {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(key);
+    }
+  }
+};
 
 const PREVIEW_SANDBOX_ALLOWLIST = new Set([
   'nelson.aline@gmail.com',
@@ -1852,5 +1893,787 @@ export const databaseService = {
       throw new Error('Esta conta de teste está inativa.');
     }
     return sanitizeUserPublic(matched);
+  },
+
+  subscribe(listener: Listener): () => void {
+    return subscribeToDatabaseChanges(listener);
+  },
+
+  async isCompetenciaFechada(filialId: string, mes: string): Promise<boolean> {
+    const [closed, prestacoes] = await Promise.all([
+      this.getPeriodosEncerrados(filialId),
+      this.getPrestacoes()
+    ]);
+    return isCompetenciaFechada(mes, filialId, closed, prestacoes);
+  },
+
+  async saveIgrejas(filiais: Filial[]): Promise<void> {
+    setStored('st_filiais', filiais);
+  },
+
+  async ativarCongregacaoComSaldoTransportado(params: {
+    unidadeId: string;
+    competenciaInicio: string;
+    saldoCaixa: number;
+    saldoBanco: number;
+    evidenciaTipo: string;
+    evidenciaRef: string;
+    evidenciaData: string;
+    evidenciaUrl?: string;
+    informadoPor?: string;
+    parecer?: string;
+    actor?: User;
+  }): Promise<SaldoInicialCertificado> {
+    if (params.actor && !isSedeTreasuryUser(params.actor)) {
+      throw new Error(
+        'Acesso negado: apenas Tesouraria da Sede pode ativar congregação com saldo inicial certificado.'
+      );
+    }
+    const abertura: AberturaFinanceiraUnidade = {
+      id: `ab_${params.unidadeId}_${params.competenciaInicio.replace('-', '_')}`,
+      filialId: params.unidadeId,
+      competencia: params.competenciaInicio,
+      dataAbertura: params.evidenciaData || `${params.competenciaInicio}-01`,
+      saldoInicialFisico: Number(params.saldoCaixa) || 0,
+      saldoInicialBanco: Number(params.saldoBanco) || 0,
+      saldoInicial: (Number(params.saldoCaixa) || 0) + (Number(params.saldoBanco) || 0),
+      certificador: params.actor?.name || params.informadoPor || 'Tesouraria Sede',
+      certificadorUid: params.actor?.id,
+      certificadorRole: params.actor?.role || 'TESOUREIRO',
+      origemFonte: 'SSOT_OFICIAL',
+      documentoRef: params.evidenciaRef,
+      observacoes: params.parecer
+    };
+    await this.saveAbertura(abertura, params.actor);
+    return {
+      id: abertura.id,
+      filialId: params.unidadeId,
+      competencia: params.competenciaInicio,
+      saldoFisico: abertura.saldoInicialFisico || 0,
+      saldoBanco: abertura.saldoInicialBanco || 0,
+      certificador: abertura.certificador || '',
+      certificadorUid: abertura.certificadorUid,
+      certificadorRole: abertura.certificadorRole,
+      origemFonte: abertura.origemFonte,
+      hashCertificado: abertura.hashCertificado,
+      dataCertificacao: abertura.dataAbertura || `${params.competenciaInicio}-01`,
+      documentoRef: params.evidenciaRef,
+      observacoes: params.parecer
+    };
+  },
+
+  // RECEITAS / DESPESAS AUXILIARES
+  async deleteReceita(id: string, actor?: User): Promise<boolean> {
+    await this.retificarReceita(
+      id,
+      'Estorno solicitado via exclusão operacional',
+      actor?.name || 'Sistema',
+      undefined,
+      actor
+    );
+    return true;
+  },
+
+  async cancelarDespesa(id: string, motivo: string, actor?: User): Promise<boolean> {
+    await this.retificarDespesa(id, motivo, actor?.name || 'Sistema', undefined, actor);
+    return true;
+  },
+
+  async updateDespesaComprovanteEstado(
+    despesaId: string,
+    novoEstado: ComprovanteEstado,
+    options: {
+      novoTipo?: ComprovanteTipo;
+      comprovanteUrl?: string;
+      comprovanteNome?: string;
+      comprovantePath?: string;
+      motivoDevolucao?: string;
+      usuarioEmail?: string;
+      usuarioRole?: string;
+    } = {}
+  ): Promise<Despesa | null> {
+    const list = await this.getDespesas();
+    const idx = list.findIndex(d => d.id === despesaId);
+    if (idx === -1) return null;
+    const updated: Despesa = {
+      ...list[idx],
+      comprovanteEstado: novoEstado,
+      ...(options.novoTipo ? { comprovanteTipo: options.novoTipo } : {}),
+      ...(options.comprovanteUrl ? { comprovanteUrl: options.comprovanteUrl } : {}),
+      ...(options.comprovanteNome ? { comprovanteNome: options.comprovanteNome } : {}),
+      ...(options.comprovantePath ? { comprovantePath: options.comprovantePath } : {}),
+      ...(options.motivoDevolucao !== undefined ? { motivoDevolucao: options.motivoDevolucao } : {})
+    };
+    const next = [...list];
+    next[idx] = updated;
+    setStored('st_despesas', next);
+    return updated;
+  },
+
+  async uploadComprovante(
+    file: File,
+    options?: {
+      filialId?: string;
+      despesaId?: string;
+      registroId?: string;
+      modulo?: string;
+    }
+  ): Promise<{ url: string; path: string; name: string }> {
+    const path = `${options?.modulo || 'geral'}/${options?.filialId || 'SEDE'}/${Date.now()}_${file.name}`;
+    let url = '';
+    try {
+      url = URL.createObjectURL(file);
+    } catch {
+      url = `local://comprovante/${path}`;
+    }
+    return { url, path, name: file.name };
+  },
+
+  async getSignedComprovanteUrl(pathOrUrl?: string, _expiresInSeconds = 900): Promise<string> {
+    return pathOrUrl || '';
+  },
+
+  // CAIXA FÍSICO / CONTAS FINANCEIRAS / SESSÕES
+  async getContasFinanceiras(filialId: string): Promise<any[]> {
+    const all = getStored<Record<string, any[]>>('st_contas_financeiras', {});
+    return all[filialId] || [];
+  },
+
+  async saveContasFinanceiras(
+    filialId: string,
+    items: any[],
+    _currentUser?: User | null
+  ): Promise<any[]> {
+    const all = getStored<Record<string, any[]>>('st_contas_financeiras', {});
+    all[filialId] = items;
+    setStored('st_contas_financeiras', all);
+    return items;
+  },
+
+  async getSessoesCaixa(filialId: string): Promise<any[]> {
+    const all = getStored<Record<string, any[]>>('st_sessoes_caixa', {});
+    return all[filialId] || [];
+  },
+
+  async saveSessoesCaixa(filialId: string, items: any[]): Promise<any[]> {
+    const all = getStored<Record<string, any[]>>('st_sessoes_caixa', {});
+    all[filialId] = items;
+    setStored('st_sessoes_caixa', all);
+    return items;
+  },
+
+  // PATRIMÔNIO ESTENDIDO
+  async baixarPatrimonio(id: string, actor?: User): Promise<Patrimonio | null> {
+    return this.updatePatrimonio(id, { situacao: 'Baixado' }, actor);
+  },
+
+  async getPatrimonioFotos(patrimonioId: string): Promise<PatrimonioFoto[]> {
+    const all = getStored<Record<string, PatrimonioFoto[]>>('st_patrimonio_fotos', {});
+    return all[patrimonioId] || [];
+  },
+
+  async addPatrimonioFoto(
+    patrimonioId: string,
+    filialId: string,
+    file: File,
+    criadoPor?: string
+  ): Promise<PatrimonioFoto> {
+    const up = await this.uploadComprovante(file, { filialId, modulo: 'patrimonio' });
+    const all = getStored<Record<string, PatrimonioFoto[]>>('st_patrimonio_fotos', {});
+    const foto: PatrimonioFoto = {
+      id: `pf_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      patrimonioId,
+      url: up.url,
+      storagePath: up.path,
+      nome: up.name,
+      uploadedBy: criadoPor,
+      criadoEm: new Date().toISOString()
+    };
+    all[patrimonioId] = [foto, ...(all[patrimonioId] || [])];
+    setStored('st_patrimonio_fotos', all);
+    return foto;
+  },
+
+  async refreshPatrimonioSignedUrl(storagePath: string): Promise<string | null> {
+    return storagePath || null;
+  },
+
+  async getInventarios(): Promise<InventarioAnual[]> {
+    return getStored<InventarioAnual[]>('st_inventarios', []);
+  },
+
+  async updateInventario(
+    id: string,
+    updates: Partial<InventarioAnual>
+  ): Promise<InventarioAnual | null> {
+    const list = await this.getInventarios();
+    const idx = list.findIndex(i => i.id === id);
+    if (idx === -1) return null;
+    list[idx] = { ...list[idx], ...updates };
+    setStored('st_inventarios', list);
+    return list[idx];
+  },
+
+  // SOLICITAÇÕES DE RETIFICAÇÃO (L1/E1/L2)
+  async getSolicitacoesRetificacao(filialId?: string): Promise<SolicitacaoRetificacao[]> {
+    const list = getStored<SolicitacaoRetificacao[]>('st_solicitacoes_retificacao', [], true);
+    return filialId ? list.filter(s => s.filialId === filialId) : list;
+  },
+
+  async addSolicitacaoRetificacao(
+    sol: Omit<SolicitacaoRetificacao, 'id' | 'dataSolicitacao' | 'status'>
+  ): Promise<SolicitacaoRetificacao> {
+    const list = await this.getSolicitacoesRetificacao();
+    const created: SolicitacaoRetificacao = {
+      ...sol,
+      id: `sol_ret_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      status: 'PENDENTE',
+      dataSolicitacao: new Date().toISOString()
+    };
+    setStored('st_solicitacoes_retificacao', [created, ...list]);
+    return created;
+  },
+
+  async updateSolicitacaoRetificacao(
+    id: string,
+    updates: Partial<SolicitacaoRetificacao>
+  ): Promise<SolicitacaoRetificacao | null> {
+    const list = await this.getSolicitacoesRetificacao();
+    const idx = list.findIndex(s => s.id === id);
+    if (idx === -1) return null;
+    list[idx] = { ...list[idx], ...updates };
+    setStored('st_solicitacoes_retificacao', list);
+    return list[idx];
+  },
+
+  async autorizarSolicitacaoRetificacao(
+    _prestacaoId: string,
+    solicitacaoId: string,
+    aprovador: { name: string; role: string }
+  ): Promise<void> {
+    await this.updateSolicitacaoRetificacao(solicitacaoId, {
+      status: 'APROVADA',
+      analisadoPorNome: aprovador.name,
+      analisadoPorCargo: aprovador.role,
+      dataAnalise: new Date().toISOString()
+    });
+  },
+
+  // MOVIMENTAÇÕES DE CUSTÓDIA (MESCLA COMPATÍVEL COM TRANSFERENCIAS INTERNAS)
+  async getMovimentacoesCustodia(filialId?: string): Promise<MovimentacaoCustodia[]> {
+    const list = getStored<TransferenciaCustodia[]>('st_transferencias_custodia', [], true);
+    const mapped: MovimentacaoCustodia[] = list.map(t => ({
+      id: t.id,
+      filialId: t.filialId,
+      data: t.data,
+      origem: t.origem,
+      destino: t.destino,
+      valor: t.valor,
+      descricao: t.descricao,
+      status: t.cancelado ? 'CANCELADO' : 'EFETIVADO',
+      criadoPor: t.criadoPor,
+      criadoEm: t.criadoEm
+    }));
+    return filialId ? mapped.filter(m => m.filialId === filialId) : mapped;
+  },
+
+  async addMovimentacaoCustodia(
+    item: Omit<MovimentacaoCustodia, 'id' | 'criadoEm'> | MovimentacaoCustodia,
+    actor?: User
+  ): Promise<MovimentacaoCustodia> {
+    const created = await this.addTransferenciaCustodia(
+      {
+        filialId: item.filialId,
+        data: item.data,
+        origem: item.origem as 'CAIXA_FISICO' | 'CONTA_BANCARIA',
+        destino: item.destino as 'CAIXA_FISICO' | 'CONTA_BANCARIA',
+        valor: item.valor,
+        descricao: item.descricao,
+        criadoPor: item.criadoPor
+      },
+      actor
+    );
+    return {
+      ...item,
+      id: created.id,
+      criadoEm: created.criadoEm
+    };
+  },
+
+  async cancelarMovimentacaoCustodia(
+    id: string,
+    motivo: string,
+    usuarioNome: string,
+    _usuarioCargo: string
+  ): Promise<boolean> {
+    const list = await this.getTransferenciasCustodia();
+    const idx = list.findIndex(t => t.id === id);
+    if (idx === -1) return false;
+    list[idx] = {
+      ...list[idx],
+      cancelado: true,
+      motivoRetificacao: motivo,
+      statusContabil: 'CANCELADO'
+    };
+    setStored('st_transferencias_custodia', list);
+    await this.addAuditoriaLog({
+      usuario: usuarioNome,
+      role: _usuarioCargo,
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: list[idx].filialId,
+      acao: `[CANCELAMENTO CUSTÓDIA] Transferência ${id} cancelada por ${usuarioNome}. Motivo: ${motivo}`
+    });
+    return true;
+  },
+
+  // FECHAMENTOS DE CULTO
+  async getFechamentosCulto(filialId?: string): Promise<FechamentoCulto[]> {
+    const list = getStored<FechamentoCulto[]>('st_fechamentos_culto', []);
+    return filialId ? list.filter(f => f.filialId === filialId) : list;
+  },
+
+  async criarOuConferirFechamentoCulto(params: {
+    filialId: string;
+    data: string;
+    identificacaoCulto: string;
+    valorDinheiro: number;
+    valorPix: number;
+    observacoes?: string;
+    fechadoPorId: string;
+    fechadoPorNome: string;
+    fechadoPorCargo?: string;
+    validadoImediatamente?: boolean;
+  }): Promise<{ fechamento: FechamentoCulto }> {
+    const list = await this.getFechamentosCulto();
+    const fechado: FechamentoCulto = {
+      id: `fc_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      filialId: params.filialId,
+      data: params.data,
+      culto: params.identificacaoCulto,
+      identificacaoCulto: params.identificacaoCulto,
+      valorFisico: params.valorDinheiro,
+      valorDinheiro: params.valorDinheiro,
+      valorBanco: params.valorPix,
+      valorPix: params.valorPix,
+      total: params.valorDinheiro + params.valorPix,
+      valorTotal: params.valorDinheiro + params.valorPix,
+      responsavel: params.fechadoPorNome,
+      fechadoPorNome: params.fechadoPorNome,
+      status: params.validadoImediatamente ? 'VALIDADO' : 'PENDENTE_CONFERENCIA',
+      observacao: params.observacoes,
+      observacoes: params.observacoes,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_fechamentos_culto', [fechado, ...list]);
+    return { fechamento: fechado };
+  },
+
+  async validarFechamentoCulto(
+    id: string,
+    validador: { usuarioId: string; usuarioNome: string; usuarioCargo?: string }
+  ): Promise<FechamentoCulto> {
+    const list = await this.getFechamentosCulto();
+    const idx = list.findIndex(f => f.id === id);
+    if (idx === -1) throw new Error('Fechamento de culto não localizado.');
+    list[idx] = {
+      ...list[idx],
+      status: 'VALIDADO',
+      conferidoPor: validador.usuarioNome,
+      validadoPorNome: validador.usuarioNome
+    };
+    setStored('st_fechamentos_culto', list);
+    return list[idx];
+  },
+
+  // REPASSES, EXCEÇÕES E CRÉDITOS
+  async getExcecoesRepasse(igrejaId?: string): Promise<ExcecaoRepasse[]> {
+    const list = getStored<ExcecaoRepasse[]>('st_excecoes_repasse', [], true);
+    return igrejaId ? list.filter(e => (e.igrejaId || e.filialId) === igrejaId) : list;
+  },
+
+  async saveExcecaoRepasse(
+    excecao: Omit<ExcecaoRepasse, 'id' | 'autorizadoPor' | 'autorizadoPorUid' | 'autorizadoPorRole' | 'dataAutorizacao' | 'status'>,
+    actor: User
+  ): Promise<ExcecaoRepasse> {
+    if (!actor || !isSedeTreasuryUser(actor)) {
+      throw new Error('Acesso negado (Regra Mestra de Segurança): apenas a Tesouraria/Presidência da Sede pode autorizar exceção ou isenção de repasse.');
+    }
+    const doc = (excecao.documentoRef || excecao.atoAutorizativo || '').trim();
+    const motivo = (excecao.motivo || excecao.motivoExcepcional || '').trim();
+    if (!doc) {
+      throw new Error('Documento autorizativo ou número de ata é obrigatório para exceção de repasse.');
+    }
+    if (!motivo) {
+      throw new Error('Motivo institucional formal é obrigatório para exceção de repasse.');
+    }
+    const list = await this.getExcecoesRepasse();
+    const created: ExcecaoRepasse = {
+      ...excecao,
+      id: `exc_${Date.now()}`,
+      documentoRef: doc,
+      atoAutorizativo: doc,
+      motivo,
+      motivoExcepcional: motivo,
+      autorizadoPor: actor.name,
+      autorizadoPorNome: actor.name,
+      autorizadoPorUid: actor.id,
+      autorizadoPorRole: actor.role,
+      dataAutorizacao: new Date().toISOString(),
+      status: 'AUTORIZADA'
+    };
+    setStored('st_excecoes_repasse', [created, ...list]);
+    await this.addAuditoriaLog({
+      usuario: actor.name,
+      role: actor.role,
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      filial_id: created.igrejaId || created.filialId,
+      acao: `[EXCEÇÃO REPASSE AUTORIZADA] Filial ${created.filialId} • Alíquota ${created.aliquotaExcepcional ?? created.percentualEspecial ?? (created.isento ? 0 : 30)}% • Doc: ${doc}`
+    });
+    return created;
+  },
+
+  async revogarExcecaoRepasse(id: string, actor: User): Promise<void> {
+    if (!actor || !isSedeTreasuryUser(actor)) {
+      throw new Error('Acesso negado: apenas a Tesouraria/Presidência da Sede pode revogar exceções de repasse.');
+    }
+    const list = await this.getExcecoesRepasse();
+    const updated = list.map(e => (e.id === id ? { ...e, status: 'REVOGADA' } : e));
+    setStored('st_excecoes_repasse', updated);
+    await this.addAuditoriaLog({
+      usuario: actor.name,
+      role: actor.role,
+      data: new Date().toISOString().split('T')[0],
+      hora: new Date().toLocaleTimeString('pt-BR'),
+      ip: '127.0.0.1',
+      acao: `[EXCEÇÃO REPASSE REVOGADA] Registro ${id}`
+    });
+  },
+
+  async getRepassesInstitucionaisRecebidos(
+    mesReferencia?: string
+  ): Promise<RepasseInstitucionalRecebido[]> {
+    const list = getStored<RepasseInstitucionalRecebido[]>('st_repasses_recebidos', [], true);
+    return mesReferencia ? list.filter(r => r.mesReferencia === mesReferencia) : list;
+  },
+
+  async confirmarRecebimentoRepasseInstitucional(params: {
+    filialOrigemId: string;
+    filialOrigemNome: string;
+    mesReferencia: string;
+    valor: number;
+    meio: MeioFinanceiro;
+    usuarioId: string;
+    usuarioNome: string;
+    usuarioRole: UserRole;
+    dataExecucao?: string;
+    parecer?: string;
+  }): Promise<RepasseInstitucionalRecebido> {
+    if (params.usuarioRole !== 'TESOUREIRO' && params.usuarioRole !== 'SEGUNDO_TESOUREIRO' && params.usuarioRole !== 'PASTOR' && params.usuarioRole !== 'ADMIN') {
+      throw new Error('Acesso negado: perfil não autorizado a confirmar recebimento de repasse.');
+    }
+    const list = await this.getRepassesInstitucionaisRecebidos();
+    const created: RepasseInstitucionalRecebido = {
+      id: `rep_${Date.now()}`,
+      filialId: params.filialOrigemId,
+      filialOrigemId: params.filialOrigemId,
+      filialOrigemNome: params.filialOrigemNome,
+      mesReferencia: params.mesReferencia,
+      valor: params.valor,
+      dataRecebimento: params.dataExecucao || new Date().toISOString().split('T')[0],
+      meioFinanceiro: params.meio,
+      confirmadoPor: params.usuarioNome,
+      confirmadoPorNome: params.usuarioNome,
+      parecer: params.parecer,
+      status: 'CONFIRMADO'
+    };
+    setStored('st_repasses_recebidos', [created, ...list]);
+    return created;
+  },
+
+  async executarRepassePendente(params: {
+    filialId: string;
+    mesReferencia: string;
+    valor: number;
+    meio: MeioFinanceiro;
+    actor?: User;
+    usuarioNome?: string;
+  }): Promise<{ despesa: Despesa }> {
+    const despesa = await this.addDespesa(
+      {
+        filialId: params.filialId,
+        data: `${params.mesReferencia}-15`,
+        categoria: 'Repasse Institucional à Sede',
+        subcategoria: 'Repasse 30%',
+        descricao: `Repasse institucional ref. ${params.mesReferencia}`,
+        valor: params.valor,
+        formaPagamento: params.meio === 'CONTA_BANCARIA' ? 'PIX' : 'Dinheiro',
+        meioFinanceiro: params.meio,
+        status: 'Efetivado',
+        criadoPor: params.actor?.name || params.usuarioNome || 'Tesouraria'
+      },
+      params.actor
+    );
+    return { despesa };
+  },
+
+  async getCreditosRepasseFilial(igrejaId: string): Promise<any[]> {
+    const all = getStored<Record<string, any[]>>('st_creditos_repasse', {});
+    return all[igrejaId] || [];
+  },
+
+  async getMovimentacoesCreditoRepasseFilial(igrejaId: string): Promise<Array<any>> {
+    const all = getStored<Record<string, any[]>>('st_movs_credito_repasse', {});
+    return all[igrejaId] || [];
+  },
+
+  async consumirCreditosRepasseFilial(dto: {
+    igrejaId: string;
+    competenciaConsumo: string;
+    valorAConsumir: number;
+  }): Promise<{ consumido: number }> {
+    const all = getStored<Record<string, any[]>>('st_movs_credito_repasse', {});
+    const mov = {
+      id: `cred_cons_${Date.now()}`,
+      tipo: 'CONSUMO',
+      competenciaAfetada: dto.competenciaConsumo,
+      valor: dto.valorAConsumir,
+      data: new Date().toISOString()
+    };
+    all[dto.igrejaId] = [mov, ...(all[dto.igrejaId] || [])];
+    setStored('st_movs_credito_repasse', all);
+    return { consumido: dto.valorAConsumir };
+  },
+
+  // TRANSFERÊNCIAS EMERGENCIAIS SEDE <-> FILIAL
+  async determinarTransferenciaEmergencial(dados: {
+    filialId: string;
+    valor: number;
+    finalidade: string;
+    instrucoesSede?: string;
+    determinadoPorId: string;
+    determinadoPorNome: string;
+    determinadoPorCargo: string;
+  }): Promise<TransferenciaEmergencialSede> {
+    const list = await this.getTransferenciasEmergenciais();
+    const item: TransferenciaEmergencialSede = {
+      id: `te_${Date.now()}`,
+      filialId: dados.filialId,
+      filialOrigemId: 'SEDE',
+      filialDestinoId: dados.filialId,
+      valor: dados.valor,
+      status: 'DETERMINADA',
+      data: new Date().toISOString().split('T')[0],
+      finalidade: dados.finalidade,
+      motivo: dados.finalidade,
+      instrucoesSede: dados.instrucoesSede,
+      determinadoPorNome: dados.determinadoPorNome,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_transferencias_emergenciais', [item, ...list]);
+    return item;
+  },
+
+  async criarSolicitacaoTransferenciaEmergencial(dados?: {
+    filialId?: string;
+    valor?: number;
+    finalidade?: string;
+    origem?: 'CAIXA_FISICO' | 'CONTA_BANCARIA';
+    solicitadoPorNome?: string;
+  }): Promise<TransferenciaEmergencialSede> {
+    const list = await this.getTransferenciasEmergenciais();
+    const item: TransferenciaEmergencialSede = {
+      id: `te_sol_${Date.now()}`,
+      filialId: dados?.filialId || 'SEDE',
+      filialOrigemId: dados?.filialId || 'SEDE',
+      valor: Number(dados?.valor) || 0,
+      status: 'SOLICITADA',
+      data: new Date().toISOString().split('T')[0],
+      finalidade: dados?.finalidade || 'Solicitação emergencial',
+      motivo: dados?.finalidade,
+      origem: dados?.origem,
+      solicitadoPorNome: dados?.solicitadoPorNome,
+      criadoEm: new Date().toISOString()
+    };
+    setStored('st_transferencias_emergenciais', [item, ...list]);
+    return item;
+  },
+
+  async aprovarSolicitacaoTransferenciaEmergencial(
+    id: string,
+    params: { usuarioNome: string; parecer?: string }
+  ): Promise<TransferenciaEmergencialSede> {
+    const list = await this.getTransferenciasEmergenciais();
+    const idx = list.findIndex((t: any) => t.id === id);
+    if (idx === -1) throw new Error('Transferência emergencial não encontrada.');
+    list[idx] = { ...list[idx], status: 'APROVADA', aprovadoPor: params.usuarioNome };
+    setStored('st_transferencias_emergenciais', list);
+    return list[idx];
+  },
+
+  async recusarSolicitacaoTransferenciaEmergencial(
+    id: string,
+    params: { motivoRecusa: string }
+  ): Promise<TransferenciaEmergencialSede> {
+    const list = await this.getTransferenciasEmergenciais();
+    const idx = list.findIndex((t: any) => t.id === id);
+    if (idx === -1) throw new Error('Transferência emergencial não encontrada.');
+    list[idx] = { ...list[idx], status: 'RECUSADA', motivo: params.motivoRecusa };
+    setStored('st_transferencias_emergenciais', list);
+    return list[idx];
+  },
+
+  async executarTransferenciaEmergencial(
+    id: string,
+    _params: { comprovanteUrl?: string; comprovanteNome?: string }
+  ): Promise<{ transferencia: TransferenciaEmergencialSede }> {
+    const list = await this.getTransferenciasEmergenciais();
+    const idx = list.findIndex((t: any) => t.id === id);
+    if (idx === -1) throw new Error('Transferência emergencial não encontrada.');
+    list[idx] = { ...list[idx], status: 'EFETIVADA' };
+    setStored('st_transferencias_emergenciais', list);
+    return { transferencia: list[idx] };
+  },
+
+  async efetivarTransferenciaEmergencial(
+    id: string,
+    params: { comprovanteUrl?: string; comprovanteNome?: string }
+  ): Promise<{ transferencia: TransferenciaEmergencialSede }> {
+    return this.executarTransferenciaEmergencial(id, params);
+  },
+
+  async confirmarRecebimentoTransferenciaEmergencial(
+    id: string,
+    _params: { usuarioNome: string }
+  ): Promise<TransferenciaEmergencialSede> {
+    const list = await this.getTransferenciasEmergenciais();
+    const idx = list.findIndex((t: any) => t.id === id);
+    if (idx === -1) throw new Error('Transferência emergencial não encontrada.');
+    list[idx] = { ...list[idx], status: 'CONCLUIDA' };
+    setStored('st_transferencias_emergenciais', list);
+    return list[idx];
+  },
+
+  // FECHAMENTOS DE UNIDADE
+  async fecharCompetenciaUnidade(params: {
+    unidadeId: string;
+    competencia: string;
+    fechadoPor: string;
+    saldoInicialTransportado?: number;
+    composicaoCustodiaFinal?: { caixa: number; banco: number };
+  }): Promise<FechamentoFinanceiroUnidade> {
+    const list = getStored<FechamentoFinanceiroUnidade[]>('st_fechamentos_unidade', [], true);
+    const fech: FechamentoFinanceiroUnidade = {
+      id: `FECH-${params.unidadeId}-${params.competencia.replace('-', '')}-v1`,
+      unidadeId: params.unidadeId,
+      competencia: params.competencia,
+      versao: 1,
+      vigente: true,
+      saldoInicialTransportado: params.saldoInicialTransportado ?? 0,
+      totalEntradas: 0,
+      totalSaidas: 0,
+      saldoFinalApurado:
+        (params.composicaoCustodiaFinal?.caixa ?? 0) + (params.composicaoCustodiaFinal?.banco ?? 0),
+      statusFechamento: 'FECHADO',
+      composicaoCustodiaFinal: params.composicaoCustodiaFinal,
+      fechadoEm: new Date().toISOString(),
+      fechadoPor: params.fechadoPor
+    };
+    setStored('st_fechamentos_unidade', [fech, ...list.filter(f => !(f.unidadeId === params.unidadeId && f.competencia === params.competencia))]);
+    return fech;
+  },
+
+  async retificarFechamentoUnidade(params: {
+    unidadeId: string;
+    competencia: string;
+    alteradoPor: string;
+    motivo: string;
+  }): Promise<FechamentoFinanceiroUnidade> {
+    const list = getStored<FechamentoFinanceiroUnidade[]>('st_fechamentos_unidade', [], true);
+    const cur = list.find(f => f.unidadeId === params.unidadeId && f.competencia === params.competencia && f.vigente);
+    const novaVersao = (cur?.versao || 0) + 1;
+    const novo: FechamentoFinanceiroUnidade = {
+      ...(cur || {
+        id: `FECH-${params.unidadeId}-${params.competencia.replace('-', '')}-v${novaVersao}`,
+        unidadeId: params.unidadeId,
+        competencia: params.competencia,
+        saldoInicialTransportado: 0,
+        totalEntradas: 0,
+        totalSaidas: 0,
+        saldoFinalApurado: 0
+      }),
+      id: `FECH-${params.unidadeId}-${params.competencia.replace('-', '')}-v${novaVersao}`,
+      versao: novaVersao,
+      vigente: true,
+      statusFechamento: 'FECHADO',
+      motivoRetificacao: params.motivo,
+      fechadoPor: params.alteradoPor,
+      fechadoEm: new Date().toISOString()
+    };
+    setStored('st_fechamentos_unidade', [
+      novo,
+      ...list.map(f =>
+        f.unidadeId === params.unidadeId && f.competencia === params.competencia
+          ? { ...f, vigente: false }
+          : f
+      )
+    ]);
+    return novo;
+  },
+
+  async registrarVistoPresidenteSede(params: {
+    competencia: string;
+    usuario: string;
+    papel: string;
+  }): Promise<FechamentoFinanceiroUnidade> {
+    const list = getStored<FechamentoFinanceiroUnidade[]>('st_fechamentos_unidade', [], true);
+    const idx = list.findIndex(f => f.unidadeId === 'SEDE' && f.competencia === params.competencia && f.vigente);
+    if (idx === -1) throw new Error('Fechamento vigente da Sede não localizado.');
+    list[idx] = {
+      ...list[idx],
+      vistoPresidente: {
+        usuario: params.usuario,
+        papel: params.papel,
+        dataHora: new Date().toISOString(),
+        hashFechamento: list[idx].hashIntegridade || ''
+      },
+      statusGovernancaSede: 'AGUARDANDO_CONSELHO_FISCAL'
+    };
+    setStored('st_fechamentos_unidade', list);
+    return list[idx];
+  },
+
+  async registrarParecerConselhoFiscalSede(params: {
+    competencia: string;
+    situacao: 'FAVORAVEL' | 'FAVORAVEL_COM_RESSALVAS' | 'DEVOLVIDO';
+    usuario: string;
+    papel: string;
+    observacoes?: string;
+  }): Promise<FechamentoFinanceiroUnidade> {
+    const list = getStored<FechamentoFinanceiroUnidade[]>('st_fechamentos_unidade', [], true);
+    const idx = list.findIndex(f => f.unidadeId === 'SEDE' && f.competencia === params.competencia && f.vigente);
+    if (idx === -1) throw new Error('Fechamento vigente da Sede não localizado.');
+    list[idx] = {
+      ...list[idx],
+      parecerConselhoFiscal: {
+        situacao: params.situacao,
+        usuario: params.usuario,
+        papel: params.papel,
+        dataHora: new Date().toISOString(),
+        observacoes: params.observacoes,
+        hashFechamento: list[idx].hashIntegridade || ''
+      },
+      statusGovernancaSede:
+        params.situacao === 'FAVORAVEL'
+          ? 'HOMOLOGADO'
+          : params.situacao === 'FAVORAVEL_COM_RESSALVAS'
+          ? 'HOMOLOGADO_COM_RESSALVAS'
+          : 'DEVOLVIDO_CORRECAO'
+    };
+    setStored('st_fechamentos_unidade', list);
+    return list[idx];
   }
 };

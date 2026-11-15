@@ -20,7 +20,24 @@ export enum Permission {
   DEVOLVER_PRESTACAO_CORRECAO = 'DEVOLVER_PRESTACAO_CORRECAO',
   HOMOLOGAR_PRESTACAO_SEDE = 'HOMOLOGAR_PRESTACAO_SEDE',
   CONFERIR_CONTABILIDADE = 'CONFERIR_CONTABILIDADE',
+  // Aliases de interface para compatibilidade com módulos operacionais
+  REVENUE_VIEW = 'REVENUE_VIEW',
+  EXPENSE_VIEW = 'EXPENSE_VIEW',
+  BANK_VIEW = 'BANK_VIEW',
+  BANK_SYNC = 'BANK_SYNC',
+  BANK_MANAGE = 'BANK_MANAGE',
+  CASH_OPEN = 'CASH_OPEN',
+  PATRIMONY_VIEW = 'PATRIMONY_VIEW',
+  PATRIMONY_EDIT = 'PATRIMONY_EDIT',
+  REPORT_VIEW_LOCAL = 'REPORT_VIEW_LOCAL',
+  REPORT_VIEW_CONSOLIDATED = 'REPORT_VIEW_CONSOLIDATED',
+  REPORT_APPROVE = 'REPORT_APPROVE',
+  LOCAL_MANAGER_ACK = 'LOCAL_MANAGER_ACK',
+  LOCAL_MANAGER_APPROVE = 'LOCAL_MANAGER_APPROVE',
+  LOCAL_MANAGER_REVOKE = 'LOCAL_MANAGER_REVOKE',
 }
+
+export type PermissionKey = Permission | `${Permission}`;
 
 export function isSedeTreasuryUser(user: User | null): boolean {
   if (!user || user.ativo === false) return false;
@@ -37,12 +54,18 @@ export function canAccessFilialData(user: User | null, filialId?: string | null)
   return user.filialId === filialId;
 }
 
-export function can(user: User | null, permission: Permission): boolean {
+export function can(user: User | null, permission: Permission | PermissionKey, targetFilialId?: string): boolean {
   if (!user || user.ativo === false) return false;
+
+  if (targetFilialId && targetFilialId !== 'all' && user.filialId !== 'SEDE' && user.filialId !== targetFilialId) {
+    return false;
+  }
 
   switch (user.role) {
     case 'ADMIN':
-      // ADMIN (TI) gerencia usuários, sistema, auditoria e infraestrutura.
+    case 'ADMIN_TI':
+    case 'ADMIN_GERAL':
+      // ADMIN (TI / Geral) gerencia usuários, sistema, auditoria e infraestrutura.
       // Sem movimentações financeiras operacionais e sem homologação de prestações.
       return (
         permission === Permission.AUDIT_VIEW ||
@@ -50,7 +73,13 @@ export function can(user: User | null, permission: Permission): boolean {
         permission === Permission.SETTINGS_INSTITUICAO ||
         permission === Permission.SETTINGS_SUPABASE ||
         permission === Permission.SETTINGS_SYSTEM ||
-        permission === Permission.CONFERIR_CONTABILIDADE
+        permission === Permission.CONFERIR_CONTABILIDADE ||
+        permission === Permission.REPORT_VIEW_LOCAL ||
+        permission === Permission.REPORT_VIEW_CONSOLIDATED ||
+        permission === Permission.BANK_VIEW ||
+        permission === Permission.PATRIMONY_VIEW ||
+        permission === Permission.REVENUE_VIEW ||
+        permission === Permission.EXPENSE_VIEW
       );
 
     case 'PASTOR':
@@ -58,12 +87,20 @@ export function can(user: User | null, permission: Permission): boolean {
         return (
           permission === Permission.AUDIT_VIEW ||
           permission === Permission.SETTINGS_USERS ||
-          permission === Permission.CONFERIR_CONTABILIDADE
+          permission === Permission.CONFERIR_CONTABILIDADE ||
+          permission === Permission.REPORT_VIEW_LOCAL ||
+          permission === Permission.REPORT_VIEW_CONSOLIDATED ||
+          permission === Permission.BANK_VIEW ||
+          permission === Permission.PATRIMONY_VIEW ||
+          permission === Permission.REVENUE_VIEW ||
+          permission === Permission.EXPENSE_VIEW
         );
       }
       return (
         permission === Permission.SETTINGS_USERS ||
-        permission === Permission.CONFERIR_CONTABILIDADE
+        permission === Permission.CONFERIR_CONTABILIDADE ||
+        permission === Permission.REPORT_VIEW_LOCAL ||
+        permission === Permission.REVENUE_VIEW
       );
 
     case 'TESOUREIRO':
@@ -82,7 +119,19 @@ export function can(user: User | null, permission: Permission): boolean {
           permission === Permission.SUBMETER_PRESTACAO ||
           permission === Permission.DEVOLVER_PRESTACAO_CORRECAO ||
           permission === Permission.HOMOLOGAR_PRESTACAO_SEDE ||
-          permission === Permission.CONFERIR_CONTABILIDADE
+          permission === Permission.CONFERIR_CONTABILIDADE ||
+          permission === Permission.REVENUE_VIEW ||
+          permission === Permission.EXPENSE_VIEW ||
+          permission === Permission.BANK_VIEW ||
+          permission === Permission.BANK_SYNC ||
+          permission === Permission.BANK_MANAGE ||
+          permission === Permission.CASH_OPEN ||
+          permission === Permission.PATRIMONY_VIEW ||
+          permission === Permission.PATRIMONY_EDIT ||
+          permission === Permission.REPORT_VIEW_LOCAL ||
+          permission === Permission.REPORT_VIEW_CONSOLIDATED ||
+          permission === Permission.REPORT_APPROVE ||
+          permission === Permission.SETTINGS_SYSTEM
         );
       }
       // Tesoureiro e 2º Tesoureiro da Congregação (filialId !== 'SEDE'):
@@ -95,7 +144,14 @@ export function can(user: User | null, permission: Permission): boolean {
         permission === Permission.APURAR_CULTO_CONFERIR ||
         permission === Permission.GERIR_PATRIMONIO ||
         permission === Permission.SUBMETER_PRESTACAO ||
-        permission === Permission.CONFERIR_CONTABILIDADE
+        permission === Permission.CONFERIR_CONTABILIDADE ||
+        permission === Permission.REVENUE_VIEW ||
+        permission === Permission.EXPENSE_VIEW ||
+        permission === Permission.CASH_OPEN ||
+        permission === Permission.PATRIMONY_VIEW ||
+        permission === Permission.PATRIMONY_EDIT ||
+        permission === Permission.REPORT_VIEW_LOCAL ||
+        permission === Permission.REPORT_VIEW_CONSOLIDATED
       );
 
     case 'DIRIGENTE_LOCAL':
@@ -104,11 +160,28 @@ export function can(user: User | null, permission: Permission): boolean {
       return (
         permission === Permission.DAR_CIENCIA_DIRIGENTE ||
         permission === Permission.DEVOLVER_PRESTACAO_CORRECAO ||
-        permission === Permission.CONFERIR_CONTABILIDADE
+        permission === Permission.CONFERIR_CONTABILIDADE ||
+        permission === Permission.REVENUE_VIEW ||
+        permission === Permission.REPORT_VIEW_LOCAL ||
+        permission === Permission.REPORT_VIEW_CONSOLIDATED ||
+        permission === Permission.PATRIMONY_VIEW ||
+        permission === Permission.LOCAL_MANAGER_ACK ||
+        permission === Permission.LOCAL_MANAGER_APPROVE ||
+        permission === Permission.LOCAL_MANAGER_REVOKE
       );
 
     default:
       return false;
+  }
+}
+
+export function enforcePermission(
+  user: User | null,
+  permission: Permission | PermissionKey,
+  targetFilialId?: string
+): void {
+  if (!can(user, permission, targetFilialId)) {
+    throw new Error(`[PERMISSION_DENIED] Acesso negado para a ação ${String(permission)}.`);
   }
 }
 
@@ -275,6 +348,7 @@ export function getAllowedTabs(user: User | null): string[] {
         'dashboard',
         'receitas',
         'despesas',
+        'retificacoes',
         'caixas',
         'dizimistas',
         'patrimonio',
@@ -288,7 +362,6 @@ export function getAllowedTabs(user: User | null): string[] {
         'pwa',
       ];
     }
-    // Tesoureiro e 2º Tesoureiro da Congregação: Tesouraria Fácil, Prestação de Contas e Relatórios da própria unidade.
     return ['tesouraria-facil', 'prestacoes', 'relatorios'];
   }
 
@@ -296,8 +369,11 @@ export function getAllowedTabs(user: User | null): string[] {
     return ['tesouraria-facil', 'prestacoes', 'relatorios'];
   }
 
-  if (user.role === 'ADMIN') {
+  if (user.role === 'ADMIN' || user.role === 'ADMIN_TI' || user.role === 'ADMIN_GERAL') {
     if (user.filialId !== 'SEDE') return [];
+    if (user.role === 'ADMIN_TI') {
+      return ['auditoria', 'usuarios', 'configuracoes', 'supabase', 'pwa'];
+    }
     return [
       'tesouraria-facil',
       'dashboard',
@@ -307,6 +383,7 @@ export function getAllowedTabs(user: User | null): string[] {
       'auditoria',
       'configuracoes',
       'supabase',
+      'pwa',
     ];
   }
 
@@ -316,6 +393,7 @@ export function getAllowedTabs(user: User | null): string[] {
         'tesouraria-facil',
         'dashboard',
         'prestacoes',
+        'retificacoes',
         'relatorios',
         'usuarios',
         'auditoria',

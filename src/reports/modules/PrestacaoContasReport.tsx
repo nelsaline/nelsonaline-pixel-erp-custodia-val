@@ -1,0 +1,1 @@
+export { PrestacaoContasReport } from './PatrimonioReport';

@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { Mail, Lock, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { motion } from 'motion/react';
+import { Lock, Check, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { getLogoUrl } from '../config/institucional';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { databaseService } from '../lib/databaseService';
+import { AuditoriaLog } from '../types';
+import { rawStorageGet, rawStorageRemove, readSafeStorage, writeSafeStorage } from '../utils/safeStorage';
 
 interface ResetPasswordProps {
   onSuccess: () => void;
@@ -7,79 +13,190 @@ interface ResetPasswordProps {
 }
 
 export default function ResetPassword({ onSuccess, onCancel }: ResetPasswordProps) {
-  const [email, setEmail] = useState('');
-  const [enviado, setEnviado] = useState(false);
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setEnviado(true);
-    setTimeout(() => {
-      onSuccess();
-    }, 2000);
+    setLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (!password || !confirmPassword) {
+      setErrorMsg('Por favor, preencha todos os campos.');
+      setLoading(false);
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setErrorMsg('As senhas digitadas não coincidem.');
+      setLoading(false);
+      return;
+    }
+
+    const passwordRegex = /^(?=.*[A-Z])(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d!@#$%^&*()_+={}\[\]|\\:;"'<>,.?/-]{8,}$/;
+    if (!passwordRegex.test(password)) {
+      setErrorMsg(
+        'Política de Senha Forte Exigida: Mínimo de 8 caracteres, contendo pelo menos uma letra maiúscula e um número.'
+      );
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const simRes = rawStorageGet('st_simulated_reset_email');
+      const simulatedResetEmail = simRes.ok ? simRes.value : null;
+
+      if (isSupabaseConfigured) {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        await supabase.auth.signOut();
+      } else {
+        if (!simulatedResetEmail) {
+          throw new Error('Sessão de redefinição de senha ausente ou expirada. Solicite um novo link na tela de login.');
+        }
+
+        const localUsersRes = readSafeStorage<any[]>('st_local_registered_users', Array.isArray);
+        if (localUsersRes.status === 'FOUND') {
+          const updatedUsers = localUsersRes.data.map(u =>
+            typeof u?.email === 'string' && u.email.toLowerCase() === simulatedResetEmail.toLowerCase()
+              ? { ...u, password }
+              : u
+          );
+          const writeRes = writeSafeStorage('st_local_registered_users', updatedUsers);
+          if (writeRes.ok === false) {
+            throw new Error(writeRes.message);
+          }
+        }
+      }
+
+      const now = new Date();
+      const newLog: Omit<AuditoriaLog, 'id'> = {
+        usuario: `Recuperação de Senha (${simulatedResetEmail || 'sessão verificada'})`,
+        role: 'TESOUREIRO',
+        data: now.toISOString().split('T')[0],
+        hora: now.toLocaleTimeString('pt-BR'),
+        ip: '127.0.0.1',
+        acao: 'Senha redefinida com sucesso utilizando fluxo de recuperação.'
+      };
+      await databaseService.addAuditoriaLog(newLog);
+
+      setSuccessMsg('Sua senha foi redefinida com sucesso! Você será redirecionado para a tela de login em instantes.');
+      rawStorageRemove('st_simulated_reset_email');
+
+      setTimeout(() => {
+        onSuccess();
+      }, 2500);
+    } catch (err: any) {
+      console.error('Erro ao redefinir senha:', err);
+      setErrorMsg(err.message || 'Ocorreu um erro ao redefinir a senha de acesso.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-[#f3f4f6] dark:bg-slate-950 flex flex-col justify-center items-center p-4 py-8 antialiased">
-      <div className="max-w-[460px] w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-8 sm:p-10 shadow-xl space-y-6 text-center">
-        
-        <div className="flex justify-center">
-          <img 
-            src="/logo_adbras.png" 
-            alt="AD Brás Paraíba Sede" 
-            className="w-16 h-16 rounded-2xl shadow-md object-cover border border-amber-500/20"
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4" id="reset-password-screen-root">
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5 }}
+        className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden p-8 space-y-6"
+      >
+        <div className="text-center space-y-2 flex flex-col items-center">
+          <img
+            src={getLogoUrl()}
+            alt="AD Brás Paraíba Logo"
+            className="h-20 w-20 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 object-contain"
+            referrerPolicy="no-referrer"
           />
-        </div>
-
-        <div className="space-y-1">
-          <h2 className="text-xl font-black text-slate-900 dark:text-white">Recuperação de Acesso</h2>
+          <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-slate-100 font-sans mt-2">
+            Definir Nova Senha
+          </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Informe seu e-mail cadastrado na Tesouraria para receber as instruções de redefinição de senha.
+            Digite sua nova credencial forte para restabelecer o acesso ao ERP.
           </p>
         </div>
 
-        {enviado ? (
-          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs space-y-2">
-            <CheckCircle2 className="h-6 w-6 text-emerald-600 mx-auto" />
-            <p className="font-bold">Solicitação enviada com sucesso!</p>
-            <p>Verifique sua caixa de entrada para prosseguir com a redefinição.</p>
+        {errorMsg && (
+          <div className="p-3.5 bg-red-500/10 border border-red-500/20 text-red-700 dark:text-red-400 text-xs rounded-2xl flex items-start gap-2.5">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
           </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4 text-left">
-            <div>
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
-                E-mail Institucional
-              </label>
-              <div className="relative">
-                <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input 
-                  type="email"
-                  required
-                  placeholder="Digite seu e-mail cadastrado"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-3 text-xs text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button 
-                type="button" 
-                onClick={onCancel} 
-                className="flex-1 py-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
-              >
-                Voltar
-              </button>
-              <button 
-                type="submit" 
-                className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider shadow-md shadow-emerald-600/20 cursor-pointer"
-              >
-                Enviar Link
-              </button>
-            </div>
-          </form>
         )}
-      </div>
+
+        {successMsg && (
+          <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs rounded-2xl flex items-start gap-2.5">
+            <Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-600 dark:text-slate-400 block">Nova Senha</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 dark:text-slate-500">
+                <Lock className="h-4 w-4" />
+              </span>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition text-slate-800 dark:text-slate-100"
+                id="reset-password-input"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-600 dark:text-slate-400 block">Confirmar Nova Senha</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 dark:text-slate-500">
+                <Lock className="h-4 w-4" />
+              </span>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition text-slate-800 dark:text-slate-100"
+                id="reset-confirm-password-input"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2"
+            id="reset-submit-button"
+          >
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Confirmar Nova Senha'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onCancel}
+            className="w-full py-2.5 text-xs text-slate-500 dark:text-slate-400 hover:underline"
+            id="reset-cancel-button"
+          >
+            Voltar para o Login
+          </button>
+        </form>
+      </motion.div>
     </div>
   );
 }

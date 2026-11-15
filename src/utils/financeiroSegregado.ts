@@ -9,7 +9,9 @@ import {
   ValidacaoCustodiaResult,
   User,
   UserRole,
-  AuditoriaLog
+  AuditoriaLog,
+  Filial,
+  MovimentacaoCustodia
 } from '../types';
 import { isSedeTreasuryUser } from '../lib/permissions';
 
@@ -239,8 +241,22 @@ const STATUS_CONTABIL_INATIVO = new Set([
   'RETIFICADO',
   'ESTORNO',
   'ESTORNADO',
+  'ESTORNO_COMPENSATORIO',
   'CANCELADO',
   'COMPENSATORIO'
+]);
+
+const STATUS_DESPESA_NAO_EFETIVADA = new Set([
+  'CANCELADO',
+  'CANCELADA',
+  'ESTORNADO',
+  'ESTORNADA',
+  'RECUSADO',
+  'RECUSADA',
+  'REJEITADO',
+  'REJEITADA',
+  'RASCUNHO',
+  'PENDENTE'
 ]);
 
 export function isRegistroContabilAtivo(item: {
@@ -253,6 +269,30 @@ export function isRegistroContabilAtivo(item: {
     return false;
   }
   if (!Number.isFinite(item.valor) || (item.valor as number) <= 0) {
+    return false;
+  }
+  return true;
+}
+
+export function isReceitaAtivaParaCalculo(r?: Partial<Receita> | null): boolean {
+  if (!r) return false;
+  if (!isRegistroContabilAtivo(r)) return false;
+  const statusNorm = normalizarTexto((r as any).status || '');
+  if (
+    statusNorm === 'CANCELADO' ||
+    statusNorm === 'CANCELADA' ||
+    statusNorm === 'ESTORNADO' ||
+    statusNorm === 'ESTORNADA'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function isDespesaAtivaParaCalculo(d?: Partial<Despesa> | null): boolean {
+  if (!d) return false;
+  if (!isRegistroContabilAtivo(d)) return false;
+  if (STATUS_DESPESA_NAO_EFETIVADA.has(normalizarTexto(d.status || ''))) {
     return false;
   }
   return true;
@@ -1055,3 +1095,246 @@ export function gerarHashSnapshotDeterministico(payload: unknown): string {
   const part2 = (h2 >>> 0).toString(16).toUpperCase().padStart(8, '0');
   return `SSOT-${part1}${part2}`;
 }
+
+export interface ValidacaoCompatibilidadeResultado {
+  valido: boolean;
+  alerta?: string;
+  incoerente: boolean;
+}
+
+export function validarCompatibilidadeFinanceira(
+  formaPagamento: string,
+  meioFinanceiro: MeioFinanceiro
+): ValidacaoCompatibilidadeResultado {
+  const f = (formaPagamento || '').toLowerCase().trim();
+  if ((f === 'dinheiro' || f === 'dinheiro físico') && meioFinanceiro === 'CONTA_BANCARIA') {
+    return {
+      valido: true,
+      incoerente: true,
+      alerta:
+        'Atenção: A forma "Dinheiro" foi associada à "Conta Bancária". Se for depósito bancário já efetuado, mantenha; caso contrário, selecione "Caixa Físico".'
+    };
+  }
+  if (f.includes('pix') && !f.includes('dinheiro') && meioFinanceiro === 'CAIXA_FISICO') {
+    return {
+      valido: true,
+      incoerente: true,
+      alerta:
+        'Atenção: A forma "PIX" transita eletronicamente em conta bancária. Selecionar "Caixa Físico" causará divergência no fechamento do cofre.'
+    };
+  }
+  if (
+    (f.includes('transferência') ||
+      f.includes('transferencia') ||
+      f.includes('ted') ||
+      f.includes('boleto') ||
+      f.includes('cartão') ||
+      f.includes('cartao')) &&
+    meioFinanceiro === 'CAIXA_FISICO'
+  ) {
+    return {
+      valido: true,
+      incoerente: true,
+      alerta: 'Atenção: Pagamentos eletrônicos/bancários devem ser associados à "Conta Bancária & PIX".'
+    };
+  }
+  return { valido: true, incoerente: false };
+}
+
+export function resolverMeioFinanceiroReceita(r: Partial<Receita>): MeioFinanceiro {
+  if (r.meioFinanceiro) return r.meioFinanceiro;
+  return sugerirMeioFinanceiro(r.formaPagamento || '');
+}
+
+export function resolverMeioFinanceiroDespesa(d: Partial<Despesa>): MeioFinanceiro {
+  if (d.meioFinanceiro) return d.meioFinanceiro;
+  const forma = ((d.formaPagamento as string) || '').toLowerCase().trim();
+  if (['conta_bancaria', 'conta bancaria', 'banco', 'transf'].includes(forma)) {
+    return 'CONTA_BANCARIA';
+  }
+  return sugerirMeioFinanceiro(d.formaPagamento || '');
+}
+
+export function mascararChavePix(chave?: string): string | undefined {
+  if (!chave) return undefined;
+  if (chave.includes('@')) {
+    const [user, domain] = chave.split('@');
+    if (user.length <= 3) return `***@${domain}`;
+    return `${user.substring(0, 3)}***@${domain}`;
+  }
+  if (chave.length >= 11) {
+    return `${chave.substring(0, 3)}.***.***-${chave.substring(chave.length - 2)}`;
+  }
+  return '***';
+}
+
+export function mascararConta(conta?: string): string | undefined {
+  if (!conta) return undefined;
+  if (conta.length <= 4) return `***-${conta.slice(-1)}`;
+  return `***${conta.slice(-4)}`;
+}
+
+export function despesaElegivelParaPosicaoFinanceira(d: Partial<Despesa>): boolean {
+  return isDespesaAtivaParaCalculo(d);
+}
+
+export function despesaElegivelParaExtrato(d: Partial<Despesa>): boolean {
+  return isDespesaAtivaParaCalculo(d);
+}
+
+export interface BalancoSegregado {
+  caixaEntradas: number;
+  caixaSaidas: number;
+  caixaSaldo: number;
+  caixaInicial?: number;
+  bancoEntradas: number;
+  bancoSaidas: number;
+  bancoSaldo: number;
+  bancoInicial?: number;
+  pendenciasConciliacaoCustodia: number;
+  pendenciasConciliacaoSaidas: number;
+  transferenciasCaixaParaBanco: number;
+  transferenciasBancoParaCaixa: number;
+  totalEntradas: number;
+  totalSaidas: number;
+  totalSaldo: number;
+  saldoInicialTransportado?: number;
+  resultadoOperacionalMes?: number;
+  statusConta: string;
+  descricaoConta: string;
+  chavePixMascarada?: string;
+  bancoInfoMascarada?: string;
+}
+
+export function calcularBalancoSegregado(
+  filial: Filial,
+  receitas: Receita[],
+  despesas: Despesa[],
+  movimentacoesCustodia: MovimentacaoCustodia[] = [],
+  custodiaInicial?: {
+    caixa?: number;
+    banco?: number;
+    total?: number;
+    saldoInicialOperacional?: number;
+    tipoOrigem?: string;
+    aberturaInfo?: any;
+  }
+): BalancoSegregado {
+  const filialId = filial.id;
+  const caixaInicial = Number(custodiaInicial?.caixa) || 0;
+  const bancoInicial = Number(custodiaInicial?.banco) || 0;
+  const saldoInicialTransportado =
+    custodiaInicial?.total !== undefined
+      ? Number(custodiaInicial.total)
+      : round2(caixaInicial + bancoInicial);
+
+  let caixaEntradas = 0;
+  let bancoEntradas = 0;
+  let pendenciasConciliacaoCustodia = 0;
+
+  for (const r of receitas || []) {
+    if (!r || r.filialId !== filialId || !isReceitaAtivaParaCalculo(r)) continue;
+    const val = Number(r.valor) || 0;
+    const comp = (r as any).composicao;
+    if (comp && (typeof comp.valorDinheiro === 'number' || typeof comp.valorPix === 'number')) {
+      caixaEntradas += Number(comp.valorDinheiro) || 0;
+      bancoEntradas += (Number(comp.valorPix) || 0) + (Number(comp.valorOutros) || 0);
+    } else {
+      const meio = resolverMeioFinanceiroReceita(r);
+      if (meio === 'CONTA_BANCARIA') bancoEntradas += val;
+      else if (meio === 'CAIXA_FISICO') caixaEntradas += val;
+      else pendenciasConciliacaoCustodia += val;
+    }
+  }
+
+  let caixaSaidas = 0;
+  let bancoSaidas = 0;
+  let pendenciasConciliacaoSaidas = 0;
+
+  for (const d of despesas || []) {
+    if (!d || d.filialId !== filialId || !isDespesaAtivaParaCalculo(d)) continue;
+    const val = Number(d.valor) || 0;
+    const comp = (d as any).composicao;
+    if (comp && (typeof comp.valorDinheiro === 'number' || typeof comp.valorPix === 'number')) {
+      caixaSaidas += Number(comp.valorDinheiro) || 0;
+      bancoSaidas += (Number(comp.valorPix) || 0) + (Number(comp.valorOutros) || 0);
+    } else {
+      const meio = resolverMeioFinanceiroDespesa(d);
+      if (meio === 'CONTA_BANCARIA') bancoSaidas += val;
+      else if (meio === 'CAIXA_FISICO') caixaSaidas += val;
+      else pendenciasConciliacaoSaidas += val;
+    }
+  }
+
+  let transferenciasCaixaParaBanco = 0;
+  let transferenciasBancoParaCaixa = 0;
+
+  for (const m of movimentacoesCustodia || []) {
+    if (!m || m.filialId !== filialId || m.status === 'CANCELADO' || m.sincronizacao === 'PENDENTE') {
+      continue;
+    }
+    if (m.finalidade?.trim() === 'Ajuste de Reconciliação do Balanço Segregado') continue;
+    const val = Number(m.valor) || 0;
+    if (m.origem === 'CAIXA_FISICO' && m.destino === 'CONTA_BANCARIA') {
+      transferenciasCaixaParaBanco += val;
+    } else if (m.origem === 'CONTA_BANCARIA' && m.destino === 'CAIXA_FISICO') {
+      transferenciasBancoParaCaixa += val;
+    }
+  }
+
+  caixaEntradas = round2(caixaEntradas);
+  bancoEntradas = round2(bancoEntradas);
+  pendenciasConciliacaoCustodia = round2(pendenciasConciliacaoCustodia);
+  caixaSaidas = round2(caixaSaidas);
+  bancoSaidas = round2(bancoSaidas);
+  pendenciasConciliacaoSaidas = round2(pendenciasConciliacaoSaidas);
+  transferenciasCaixaParaBanco = round2(transferenciasCaixaParaBanco);
+  transferenciasBancoParaCaixa = round2(transferenciasBancoParaCaixa);
+
+  const caixaSaldo = round2(
+    caixaInicial + caixaEntradas - caixaSaidas - transferenciasCaixaParaBanco + transferenciasBancoParaCaixa
+  );
+  const bancoSaldo = round2(
+    bancoInicial + bancoEntradas - bancoSaidas + transferenciasCaixaParaBanco - transferenciasBancoParaCaixa
+  );
+  const totalEntradas = round2(caixaEntradas + bancoEntradas + pendenciasConciliacaoCustodia);
+  const totalSaidas = round2(caixaSaidas + bancoSaidas + pendenciasConciliacaoSaidas);
+  const resultadoOperacionalMes = round2(totalEntradas - totalSaidas);
+  const totalSaldo = round2(saldoInicialTransportado + resultadoOperacionalMes);
+
+  const statusConta = filial.statusContaBancaria || filial.bancoStatus || (filial.isSede || filialId === 'SEDE' ? 'PROPRIA' : 'COMPARTILHADA_SEDE');
+  const descricaoConta =
+    statusConta === 'PROPRIA'
+      ? filial.bancoNome || 'Conta Própria da Unidade'
+      : statusConta === 'COMPARTILHADA_SEDE'
+      ? 'Conta Bancária sob Custódia da Sede'
+      : 'Sem conta própria (Custódia e liquidação via Sede)';
+
+  return {
+    caixaEntradas,
+    caixaSaidas,
+    caixaSaldo,
+    caixaInicial,
+    bancoEntradas,
+    bancoSaidas,
+    bancoSaldo,
+    bancoInicial,
+    pendenciasConciliacaoCustodia,
+    pendenciasConciliacaoSaidas,
+    transferenciasCaixaParaBanco,
+    transferenciasBancoParaCaixa,
+    totalEntradas,
+    totalSaidas,
+    totalSaldo,
+    saldoInicialTransportado,
+    resultadoOperacionalMes,
+    statusConta,
+    descricaoConta,
+    chavePixMascarada: mascararChavePix(filial.chavePix),
+    bancoInfoMascarada:
+      filial.agencia && filial.contaCorrente
+        ? `Ag. ${filial.agencia} / CC ${mascararConta(filial.contaCorrente)}`
+        : mascararConta(filial.bancoConta)
+  };
+}
+
