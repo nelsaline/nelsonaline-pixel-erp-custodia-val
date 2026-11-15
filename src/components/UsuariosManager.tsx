@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { User, UserRole, ConviteInstitucional } from '../types';
-import { listFiliais } from '../mockData';
+import { User, UserRole, ConviteInstitucional, Filial } from '../types';
 import { databaseService } from '../lib/databaseService';
 import { can, Permission } from '../lib/permissions';
-import { Shield, UserPlus, CheckCircle2, AlertTriangle, Lock, Power } from 'lucide-react';
+import { Shield, UserPlus, CheckCircle2, AlertTriangle, Lock, Power, Mail, Copy, Check } from 'lucide-react';
 
 interface UsuariosManagerProps {
   currentUser: User;
@@ -12,22 +11,26 @@ interface UsuariosManagerProps {
 export default function UsuariosManager({ currentUser }: UsuariosManagerProps) {
   const [users, setUsers] = useState<User[]>([]);
   const [invitations, setInvitations] = useState<ConviteInstitucional[]>([]);
+  const [filiais, setFiliais] = useState<Filial[]>([]);
   const [novoEmail, setNovoEmail] = useState('');
   const [novoRole, setNovoRole] = useState<UserRole>('TESOUREIRO');
   const [novaFilial, setNovaFilial] = useState(
-    currentUser.role === 'PASTOR' ? currentUser.filialId : 'FILIAL_10'
+    currentUser.role === 'PASTOR' ? currentUser.filialId : 'FILIAL_01'
   );
   const [feedback, setFeedback] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
   const autorizado = can(currentUser, Permission.SETTINGS_USERS);
 
   const carregarDados = async () => {
-    const [uList, iList] = await Promise.all([
+    const [uList, iList, fList] = await Promise.all([
       databaseService.getUsers(),
-      databaseService.getInvitations()
+      databaseService.getInvitations(),
+      databaseService.getIgrejas()
     ]);
     setUsers(uList);
     setInvitations(iList);
+    setFiliais(fList);
   };
 
   useEffect(() => {
@@ -88,6 +91,17 @@ export default function UsuariosManager({ currentUser }: UsuariosManagerProps) {
         texto: err?.message || 'Operação não permitida para este usuário.'
       });
     }
+  };
+
+  const handleCopyToken = (token: string) => {
+    navigator.clipboard.writeText(token);
+    setCopiedToken(token);
+    setTimeout(() => setCopiedToken(null), 3000);
+  };
+
+  const getFilialName = (id: string) => {
+    const f = filiais.find(item => item.id === id);
+    return f ? f.name : id;
   };
 
   return (
@@ -154,8 +168,8 @@ export default function UsuariosManager({ currentUser }: UsuariosManagerProps) {
               disabled={currentUser.role === 'PASTOR'}
               className="w-full text-xs font-bold p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
             >
-              {listFiliais.map(f => (
-                <option key={f.id} value={f.id}>{f.id}</option>
+              {filiais.map(f => (
+                <option key={f.id} value={f.id}>{f.id} - {f.name}</option>
               ))}
             </select>
           </div>
@@ -188,7 +202,7 @@ export default function UsuariosManager({ currentUser }: UsuariosManagerProps) {
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">{u.name}</h4>
                   <span className="text-[11px] text-slate-500 font-medium block truncate mt-0.5">{u.email}</span>
                   <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 mt-1.5 block uppercase">
-                    {u.role} • Unidade: {u.filialId}
+                    {u.role} • Unidade: {getFilialName(u.filialId)}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -233,13 +247,20 @@ export default function UsuariosManager({ currentUser }: UsuariosManagerProps) {
                 <div>
                   <strong className="text-slate-900 dark:text-white">{inv.email}</strong>
                   <span className="text-[11px] text-slate-500 ml-2">
-                    {inv.role} • {inv.filialId}
+                    {inv.role} • {getFilialName(inv.filialId)}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <code className="text-[11px] font-mono bg-slate-200 dark:bg-slate-800 px-2 py-0.5 rounded">
                     {inv.token}
                   </code>
+                  <button
+                    onClick={() => handleCopyToken(inv.token)}
+                    className="p-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-300 transition"
+                    title="Copiar token"
+                  >
+                    {copiedToken === inv.token ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                     {inv.status}
                   </span>

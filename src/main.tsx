@@ -1,8 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
-import ErrorBoundary from './components/ErrorBoundary.tsx';
-import { CompetenciaProvider } from './context/CompetenciaContext.tsx';
+import App from './App';
+import ErrorBoundary from './components/ErrorBoundary';
+import { CompetenciaProvider } from './context/CompetenciaContext';
 import './index.css';
 import './styles/PrintBase.css';
 import './reports/report.css';
