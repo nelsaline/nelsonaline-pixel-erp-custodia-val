@@ -298,21 +298,21 @@ export default function PrestacoesList({
       )}
 
       {/* Tabela de Prestações e Ações de Governança */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 md:p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
-            <thead className="bg-slate-100 dark:bg-slate-800 text-slate-500 font-bold uppercase text-[10px]">
+          <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 block md:table">
+            <thead className="hidden md:table-header-group bg-slate-100 dark:bg-slate-800 text-slate-500 font-bold uppercase text-[10px]">
               <tr>
-                <th className="p-3">Competência</th>
-                <th className="p-3">Congregação</th>
-                <th className="p-3">Enviado Por</th>
-                <th className="p-3">Snapshot & Hash</th>
-                <th className="p-3 text-center">Ciência do Dirigente</th>
-                <th className="p-3 text-center">Situação</th>
-                <th className="p-3 text-center">Ações</th>
+                <th className="px-2 py-2.5">Competência</th>
+                <th className="px-2 py-2.5">Congregação</th>
+                <th className="px-2 py-2.5">Enviado Por</th>
+                <th className="px-2 py-2.5">Snapshot &amp; Hash</th>
+                <th className="px-2 py-2.5 text-center">Ciência do Dirigente</th>
+                <th className="px-2 py-2.5 text-center">Situação</th>
+                <th className="px-2 py-2.5 text-center">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="block md:table-row-group space-y-3 md:space-y-0 md:divide-y md:divide-slate-100 dark:md:divide-slate-800">
               {prestacoesVisiveis.map(pr => {
                 const filialNome = filiais.find(f => f.id === pr.filialId)?.name || pr.filialId;
                 const temVisto = Boolean(
@@ -325,25 +325,38 @@ export default function PrestacoesList({
                 const estaHomologada = pr.status === 'Aprovado' || pr.status === 'Homologada';
 
                 return (
-                  <tr key={pr.id} className="hover:bg-slate-50 dark:hover:bg-slate-850/50">
-                    <td className="p-3 font-extrabold text-slate-900 dark:text-white">
-                      {pr.mesReferencia}
-                      <span className="block text-[10px] font-semibold text-slate-400">v{pr.versao || 1}</span>
+                  <tr
+                    key={pr.id}
+                    className="block md:table-row rounded-2xl md:rounded-none border border-slate-200 dark:border-slate-800 md:border-0 p-3.5 md:p-0 bg-slate-50/70 dark:bg-slate-800/40 md:bg-transparent hover:bg-slate-50 dark:hover:bg-slate-850/50 space-y-2 md:space-y-0"
+                  >
+                    <td className="flex md:table-cell items-center justify-between gap-2 px-0 py-0.5 md:px-2 md:py-2.5 font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
+                      <span className="md:hidden text-[10px] font-bold uppercase text-slate-400">Competência</span>
+                      <span>
+                        {pr.mesReferencia}
+                        <span className="ml-1.5 md:ml-0 md:block text-[10px] font-semibold text-slate-400">v{pr.versao || 1}</span>
+                      </span>
                     </td>
-                    <td className="p-3 font-bold">{filialNome}</td>
-                    <td className="p-3 text-slate-500">
-                      {pr.enviadoPor || 'Tesouraria'}
-                      {pr.analisadoPor && (
-                        <span className="block text-[10px] text-slate-400">
-                          Analisado por: {pr.analisadoPor}
-                        </span>
-                      )}
+                    <td className="flex md:table-cell items-start justify-between gap-2 px-0 py-0.5 md:px-2 md:py-2.5 font-bold leading-snug">
+                      <span className="md:hidden text-[10px] font-bold uppercase text-slate-400 shrink-0">Congregação</span>
+                      <span className="block text-right md:text-left md:w-[115px] whitespace-normal break-words">{filialNome}</span>
                     </td>
-                    <td className="p-3">
+                    <td className="flex md:table-cell items-start justify-between gap-2 px-0 py-0.5 md:px-2 md:py-2.5 text-slate-500 leading-snug">
+                      <span className="md:hidden text-[10px] font-bold uppercase text-slate-400 shrink-0">Enviado Por</span>
+                      <div className="text-right md:text-left md:w-[135px] whitespace-normal break-words min-w-0">
+                        {pr.enviadoPor || 'Tesouraria'}
+                        {pr.analisadoPor && (
+                          <span className="block text-[10px] text-slate-400">
+                            Analisado por: {pr.analisadoPor}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="flex md:table-cell flex-col gap-1 px-0 py-0.5 md:px-2 md:py-2.5">
+                      <span className="md:hidden text-[10px] font-bold uppercase text-slate-400">Snapshot &amp; Hash</span>
                       {pr.hashIntegridade ? (
-                        <div className="space-y-0.5">
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-md">
-                            <Hash className="h-3 w-3" /> {pr.hashIntegridade}
+                        <div className="space-y-0.5 md:w-[135px] whitespace-normal min-w-0">
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded-md break-all max-w-full">
+                            <Hash className="h-3 w-3 shrink-0" /> {pr.hashIntegridade}
                           </span>
                           {pr.snapshotFinanceiro && (
                             <span className="block text-[10px] text-slate-500">
@@ -352,47 +365,51 @@ export default function PrestacoesList({
                           )}
                         </div>
                       ) : (
-                        <span className="text-[10px] text-slate-400">Sem snapshot</span>
+                        <span className="block md:w-[135px] text-[10px] text-slate-400">Sem snapshot</span>
                       )}
                     </td>
-                    <td className="p-3 text-center">
+                    <td className="flex md:table-cell items-center justify-between gap-2 px-0 py-0.5 md:px-2 md:py-2.5 md:text-center">
+                      <span className="md:hidden text-[10px] font-bold uppercase text-slate-400">Ciência do Dirigente</span>
                       {temVisto ? (
-                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                          <CheckCircle2 className="h-3 w-3" /> Concedida
+                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap">
+                          <CheckCircle2 className="h-3 w-3 shrink-0" /> Concedida
                         </span>
                       ) : (
-                        <span className="text-[10px] font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                          <AlertCircle className="h-3 w-3" /> Pendente
+                        <span className="text-[10px] font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap">
+                          <AlertCircle className="h-3 w-3 shrink-0" /> Pendente
                         </span>
                       )}
                     </td>
-                    <td className="p-3 text-center">
-                      <span
-                        className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
-                          estaHomologada
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : pr.status === 'Rejeitado'
-                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                        }`}
-                      >
-                        {pr.situacao || 'Em análise'}
-                      </span>
-                      {pr.motivoRejeicao && (
-                        <span className="block text-[10px] text-rose-600 mt-1">
-                          Motivo: {pr.motivoRejeicao}
+                    <td className="flex md:table-cell items-start justify-between gap-2 px-0 py-0.5 md:px-2 md:py-2.5 md:text-center">
+                      <span className="md:hidden text-[10px] font-bold uppercase text-slate-400 shrink-0 pt-0.5">Situação</span>
+                      <div className="text-right md:text-center">
+                        <span
+                          className={`inline-block md:max-w-[145px] whitespace-normal text-[10px] font-black uppercase px-2 py-0.5 rounded-full leading-tight ${
+                            estaHomologada
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : pr.status === 'Rejeitado'
+                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                          }`}
+                        >
+                          {pr.situacao || 'Em análise'}
                         </span>
-                      )}
+                        {pr.motivoRejeicao && (
+                          <span className="block md:max-w-[145px] text-[10px] text-rose-600 mt-1 break-words">
+                            Motivo: {pr.motivoRejeicao}
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td className="p-3 text-center">
-                      <div className="flex flex-col items-center justify-center gap-1.5">
+                    <td className="block md:table-cell pt-2 mt-1 border-t border-slate-200/80 dark:border-slate-700/80 md:border-0 md:mt-0 md:px-2 md:py-2.5 text-center">
+                      <div className="flex flex-col items-stretch md:items-center justify-center gap-1.5">
                         {/* Ação exclusiva do Dirigente Local da própria unidade */}
                         {cienciaCheck.allowed && (
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleDarCiencia(pr)}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] cursor-pointer"
+                            className="w-full md:w-auto px-2.5 py-1.5 md:py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] cursor-pointer whitespace-nowrap text-center"
                           >
                             Dar Ciência (Dirigente)
                           </button>
@@ -400,22 +417,22 @@ export default function PrestacoesList({
 
                         {/* Ação exclusiva da Tesouraria da Sede e seu Substituto Autorizado */}
                         {isSedeTreasury && !estaHomologada && (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center justify-center gap-1.5 w-full md:w-auto">
                             {homologarCheck.allowed ? (
                               <button
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleHomologar(pr)}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                                className="w-full md:w-auto px-2.5 py-1.5 md:py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                               >
-                                <Check className="h-3 w-3" /> Homologar
+                                <Check className="h-3 w-3 shrink-0" /> Homologar
                               </button>
                             ) : (
                               <span
                                 title={homologarCheck.reason}
-                                className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 font-bold text-[10px] inline-flex items-center gap-1"
+                                className="w-full md:w-auto px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 font-bold text-[10px] inline-flex items-center justify-center gap-1 whitespace-nowrap"
                               >
-                                <Lock className="h-3 w-3" /> {temVisto ? 'Bloqueado (Segregação)' : 'Aguardando Ciência'}
+                                <Lock className="h-3 w-3 shrink-0" /> {temVisto ? 'Bloqueado (Segregação)' : 'Aguardando Ciência'}
                               </span>
                             )}
                           </div>
@@ -430,9 +447,9 @@ export default function PrestacoesList({
                               setRejeicaoTarget(pr);
                               setMotivoRejeicao('');
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                            className="w-full md:w-auto px-2.5 py-1.5 md:py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                           >
-                            <X className="h-3 w-3" /> Devolver para Correção
+                            <X className="h-3 w-3 shrink-0" /> Devolver para Correção
                           </button>
                         )}
 
@@ -448,21 +465,21 @@ export default function PrestacoesList({
                                 texto: `Competência ${pr.mesReferencia} carregada no formulário acima para revisão e reenvio.`
                               });
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                            className="w-full md:w-auto px-2.5 py-1.5 md:py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                           >
-                            <Send className="h-3 w-3" /> Preparar Correção / Reenvio
+                            <Send className="h-3 w-3 shrink-0" /> Preparar Correção / Reenvio
                           </button>
                         )}
 
                         {!isSedeTreasury && !cienciaCheck.allowed && !devolverCheck.allowed && !estaHomologada && (
-                          <span className="text-[10px] text-slate-400 font-medium inline-flex items-center gap-1">
-                            <Shield className="h-3 w-3" /> Homologação restrita à Tesouraria Sede
+                          <span className="text-[10px] text-slate-400 font-medium inline-flex items-center justify-center gap-1">
+                            <Shield className="h-3 w-3 shrink-0" /> Homologação restrita à Tesouraria Sede
                           </span>
                         )}
 
                         {estaHomologada && (
-                          <span className="text-[10px] font-bold text-emerald-600 inline-flex items-center gap-1">
-                            <Lock className="h-3 w-3" /> Transportada <ArrowRight className="h-3 w-3" /> {getProximoMes(pr.mesReferencia)}
+                          <span className="text-[10px] font-bold text-emerald-600 inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                            <Lock className="h-3 w-3 shrink-0" /> Transportada <ArrowRight className="h-3 w-3 shrink-0" /> {getProximoMes(pr.mesReferencia)}
                           </span>
                         )}
                       </div>

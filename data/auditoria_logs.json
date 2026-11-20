@@ -3128,5 +3128,1455 @@
     "ip": "127.0.0.1",
     "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
     "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "da447677-aee0-4332-92c0-5721c63f6484",
+    "data": "2026-11-18",
+    "hora": "12:19:59",
+    "usuario": "invalido@teste.local",
+    "role": "UNKNOWN",
+    "ip": "127.0.0.1",
+    "acao": "Falha de autenticação: Conta não encontrada [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "c4e338e1-8986-4296-9556-907d6db1e9e8",
+    "data": "2026-11-18",
+    "hora": "12:20:02",
+    "usuario": "nelson.aline@gmail.com",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para nelson.aline@gmail.com (ADMIN). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "328504dd-a193-4833-90e0-676cafc8e410",
+    "data": "2026-11-18",
+    "hora": "12:20:39",
+    "usuario": "nelson.aline@gmail.com",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para nelson.aline@gmail.com (ADMIN). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "b47709e7-b163-4395-89d3-b4fcd963d756",
+    "data": "2026-11-18",
+    "hora": "12:21:39",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "dea890fb-3640-4f65-8c97-80879b57f299",
+    "data": "2026-11-18",
+    "hora": "12:21:56",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "89c8ec55-3eb9-4de9-acaa-33a558c0af1d",
+    "data": "2026-11-18",
+    "hora": "12:21:58",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "f89f6c81-12ac-4a90-911b-b2ffbec87623",
+    "data": "2026-11-18",
+    "hora": "12:24:49",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "23a966ee-e28a-41e4-98f3-9b073e826b54",
+    "data": "2026-11-18",
+    "hora": "12:26:00",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "002ff613-bc74-4a19-87d7-f326c04f230f",
+    "data": "2026-11-18",
+    "hora": "12:26:49",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "7fa9028a-e68c-4a87-be6e-93ae8586879e",
+    "data": "2026-11-18",
+    "hora": "12:27:42",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "c6cbf75a-8c35-49a6-8e37-45a1d785a8e8",
+    "data": "2026-11-18",
+    "hora": "12:27:53",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "9d097b22-4382-44ba-9533-f3b6b90da1b5",
+    "data": "2026-11-18",
+    "hora": "12:28:04",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "f6096b46-cb01-4ebe-8671-ca5f070a3505",
+    "data": "2026-11-18",
+    "hora": "12:28:31",
+    "usuario": "nelson.aline@gmail.com",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para nelson.aline@gmail.com (ADMIN). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "09deff49-2737-4cda-9b0c-7633068e4507",
+    "data": "2026-11-18",
+    "hora": "12:28:34",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "37827d5c-03a6-450b-a514-45de9210e19e",
+    "data": "2026-11-18",
+    "hora": "12:28:38",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "222aeaf7-135e-4aa7-80ab-c131920aa10d",
+    "data": "2026-11-18",
+    "hora": "12:30:17",
+    "usuario": "nelson.aline@gmail.com",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para nelson.aline@gmail.com (ADMIN). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "60482c5c-f6d9-489a-acff-07b1f012c023",
+    "data": "2026-11-18",
+    "hora": "12:31:24",
+    "usuario": "nelson.aline@gmail.com",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para nelson.aline@gmail.com (ADMIN). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "714117a5-1673-4bdf-92fe-e251a1961450",
+    "data": "2026-11-18",
+    "hora": "12:31:28",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "da389238-8113-4a28-b586-d6ede33924a1",
+    "data": "2026-11-18",
+    "hora": "12:31:35",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "05abc7e8-ee5d-47ce-8e74-273fa3f6f903",
+    "data": "2026-11-18",
+    "hora": "12:31:52",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "1cde17de-a36b-4136-b4e4-890aa18d7385",
+    "data": "2026-11-18",
+    "hora": "12:33:17",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "eedada2f-5aba-46e4-83f0-98a552dc1577",
+    "data": "2026-11-18",
+    "hora": "12:33:22",
+    "usuario": "nelson.aline@gmail.com",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para nelson.aline@gmail.com (ADMIN). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "adf75b77-a78c-460e-983a-7d943af474d2",
+    "data": "2026-11-18",
+    "hora": "12:33:25",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "7932b778-81c9-4d48-88e9-b80243086380",
+    "data": "2026-11-18",
+    "hora": "12:33:29",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "54cda808-a0ea-470b-a17f-2178ac1b016b",
+    "data": "2026-11-18",
+    "hora": "14:26:35",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "3f8ed248-cd63-4d2b-b0f6-d83bada762b5",
+    "data": "2026-11-18",
+    "hora": "14:26:39",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "e93a3777-f482-436d-8130-71f27c1d8e24",
+    "data": "2026-11-18",
+    "hora": "14:27:36",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "9aa6318f-8e37-4502-baab-cebd56adc907",
+    "data": "2026-11-18",
+    "hora": "14:27:39",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "bf0a7b1b-2e4d-4832-b006-695e7485e54a",
+    "data": "2026-11-18",
+    "hora": "14:27:44",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "272dab4f-e872-442d-90fc-a569ab9202ea",
+    "data": "2026-11-18",
+    "hora": "14:30:23",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_e8d395a17db1 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "963b2e2b-6024-4b60-99fa-45054f5792be",
+    "data": "2026-11-18",
+    "hora": "14:30:23",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_363f299192cc (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "f1ece5c2-95b9-478a-974c-eb7cc1c49370",
+    "data": "2026-11-18",
+    "hora": "14:30:23",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_a93fe4ec5583 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "99258934-e055-4d5b-9e5a-240f5d30a9a0",
+    "data": "2026-11-18",
+    "hora": "14:30:25",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "297bc401-5a0e-43ed-9c39-f0f08ebaf54e",
+    "data": "2026-11-18",
+    "hora": "14:30:25",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "b96839fc-0dea-4366-8257-23e5f14687fa",
+    "data": "2026-11-18",
+    "hora": "14:30:26",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-ltisu, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "e64c0c58-d36c-4ba0-8c39-902dfaaebae3",
+    "data": "2026-11-18",
+    "hora": "14:30:28",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_62412dea9a13 (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "caf62b4f-73a7-4208-9495-bb4497722f5d",
+    "data": "2026-11-18",
+    "hora": "14:30:28",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_a9e96d5c4e56 (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "4c17bd73-01ed-401a-8f39-03ab782e02cf",
+    "data": "2026-11-18",
+    "hora": "14:30:28",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "decd4c70-7891-4dc9-a637-6a273cc57d51",
+    "data": "2026-11-18",
+    "hora": "14:30:29",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "a391638d-8631-49cb-8be8-62d106aeb67d",
+    "data": "2026-11-18",
+    "hora": "14:30:31",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "797e25d2-77dc-4970-9af7-1f55cb8ce518",
+    "data": "2026-11-18",
+    "hora": "14:30:31",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "65bcc6f4-1bbd-40da-b505-20348b234469",
+    "data": "2026-11-18",
+    "hora": "14:31:23",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "4291189c-36e1-41de-9295-99af47fb961a",
+    "data": "2026-11-18",
+    "hora": "14:31:27",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "0ffdb4a2-b54a-426a-ad2f-6121a56a5725",
+    "data": "2026-11-18",
+    "hora": "14:31:31",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "cb39eda5-6723-477a-aafb-918be3b4e6c4",
+    "data": "2026-11-18",
+    "hora": "14:31:34",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "1ed53380-67a4-4b15-99b9-c8f572f83c35",
+    "data": "2026-11-18",
+    "hora": "14:32:55",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "01a841df-056f-457f-a4ed-ba2853a78ea2",
+    "data": "2026-11-18",
+    "hora": "14:32:58",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "9ad8c7b5-39e3-475e-8ad0-9f66286a8028",
+    "data": "2026-11-18",
+    "hora": "14:33:02",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "8edca658-c78e-48b9-a555-7551baf661ab",
+    "data": "2026-11-18",
+    "hora": "14:33:05",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "b00b95ea-c7c9-41ff-ba47-24b7bcda62d6",
+    "data": "2026-11-18",
+    "hora": "14:33:09",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "416aa054-5c3c-4666-ba67-e4a418d95f33",
+    "data": "2026-11-18",
+    "hora": "14:33:59",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "ac2a3690-9312-4725-af42-3479bcf2e434",
+    "data": "2026-11-18",
+    "hora": "14:34:02",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "43b3c60f-b8e6-447e-88a9-0e82b0e9ef8a",
+    "data": "2026-11-18",
+    "hora": "14:34:06",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "a2e04a0e-a6ae-4a47-876c-e39dbf875fee",
+    "data": "2026-11-18",
+    "hora": "14:34:09",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "7a3e0a06-f9ad-4beb-8730-6025ad36fa52",
+    "data": "2026-11-18",
+    "hora": "14:34:14",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "f7712343-c87b-461a-ac77-ef379e7865dc",
+    "data": "2026-11-18",
+    "hora": "14:34:18",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "eb45e621-f6e5-430d-9f77-cb8b500032d5",
+    "data": "2026-11-18",
+    "hora": "14:34:59",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "e7b1984c-9a02-46a7-8861-79561701fdd3",
+    "data": "2026-11-18",
+    "hora": "14:35:03",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "8048b6ea-f2d8-45d5-a87a-01446f3a570e",
+    "data": "2026-11-18",
+    "hora": "14:35:06",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "a4bdd12a-af89-459a-abef-defaeaa5f7bf",
+    "data": "2026-11-18",
+    "hora": "14:35:10",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "d7dc2fcc-0e03-422d-8617-ae0a12a9876a",
+    "data": "2026-11-18",
+    "hora": "14:35:14",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "5a077824-da9b-4561-88a0-01c021600873",
+    "data": "2026-11-18",
+    "hora": "14:35:19",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "8edfb80f-c1db-4b71-bc31-a0693218ace6",
+    "data": "2026-11-18",
+    "hora": "14:35:24",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "d0a374ba-01e4-4f6c-b7c7-430cd9c4625c",
+    "data": "2026-11-18",
+    "hora": "14:35:42",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "491a67cf-eed9-46d7-9bff-741683bc947a",
+    "data": "2026-11-18",
+    "hora": "14:35:48",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "35c15e93-2b06-4121-b918-0d411f4923eb",
+    "data": "2026-11-18",
+    "hora": "14:35:53",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "7e93c332-185c-4d5d-9d36-149c872854bf",
+    "data": "2026-11-18",
+    "hora": "14:36:00",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "1266f5d8-29ee-49d2-a508-a880f97db804",
+    "data": "2026-11-18",
+    "hora": "14:36:06",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "3f478b33-6f63-4828-80e6-1204788e4a2b",
+    "data": "2026-11-18",
+    "hora": "14:36:10",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "05bf1c0e-b930-4d9a-904f-0545e7c9214b",
+    "data": "2026-11-18",
+    "hora": "14:36:15",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "737405ed-8643-4b21-a348-ebe4b061ab4b",
+    "data": "2026-11-18",
+    "hora": "14:36:33",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "eb8f3da3-c51f-4c99-9240-8885d5829e82",
+    "data": "2026-11-18",
+    "hora": "14:36:33",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "ba2044aa-d8d3-428a-9696-ef06fff728a3",
+    "data": "2026-11-18",
+    "hora": "14:48:50",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "be95abb8-8399-45ef-b218-7ffdbbf0d24e",
+    "data": "2026-11-18",
+    "hora": "14:48:50",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "a8e4b20e-667e-4db8-ac6f-279c1c5f1a47",
+    "data": "2026-11-18",
+    "hora": "14:48:51",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_ec6f91fde8f3 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "8c27ead0-7207-43e5-8e05-0f8d1bcea1c4",
+    "data": "2026-11-18",
+    "hora": "14:48:51",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_0e734740b2d7 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "bdc92b54-9505-4631-a31a-9e711ecfd5e1",
+    "data": "2026-11-18",
+    "hora": "14:48:51",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_f3a6b312736d (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "608043af-a4c6-455a-bda3-128f68dc33a7",
+    "data": "2026-11-18",
+    "hora": "14:48:51",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-f8699, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "cf483b3e-d4af-4bff-8b8c-d8c7d6d56653",
+    "data": "2026-11-18",
+    "hora": "14:48:52",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "e6b99e80-76a2-4c3b-a628-ae18c1a2d362",
+    "data": "2026-11-18",
+    "hora": "14:48:53",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "869a62a3-9f2d-4a90-98fa-5b48f5452c4c",
+    "data": "2026-11-18",
+    "hora": "14:48:53",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "3954b97c-0baf-4a3a-a3ba-2a6460ab29b5",
+    "data": "2026-11-18",
+    "hora": "14:48:54",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_dd4b010a675d (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "fe94bc5d-becd-47f7-b08b-44c96cda624a",
+    "data": "2026-11-18",
+    "hora": "14:48:54",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_04887e3569b4 (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "ff49889e-25bc-41de-8a04-d372974eb591",
+    "data": "2026-11-18",
+    "hora": "14:48:54",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "6d0f2ccb-f5df-4457-b0ac-3c12438de09e",
+    "data": "2026-11-18",
+    "hora": "14:55:14",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para adbrasparaibatesourariasede@gmail.com (TESOUREIRO). [Dispositivo: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.8059.12 ]",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "d750af42-6e14-4a70-a013-f24b0e767a98",
+    "data": "2026-11-18",
+    "hora": "15:00:11",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "b16b82ec-5e38-452c-a198-8f23bdffe888",
+    "data": "2026-11-18",
+    "hora": "15:00:11",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "f22ee6e8-1be5-42fd-8c26-015617a18269",
+    "data": "2026-11-18",
+    "hora": "15:00:14",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_8d51167d390f (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "c4f01d35-208d-4b28-b29b-a503e5208a25",
+    "data": "2026-11-18",
+    "hora": "15:00:14",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_94a8fb696149 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "06b962b8-59a5-421a-b832-49c3561e8999",
+    "data": "2026-11-18",
+    "hora": "15:00:14",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_1706b80b0e12 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "da7d8727-f4f5-4574-8262-7de5c1a7534a",
+    "data": "2026-11-18",
+    "hora": "15:00:15",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-vml97d, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "b51010a7-32d6-4d6f-9006-19d9e0d32530",
+    "data": "2026-11-18",
+    "hora": "15:00:16",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "07edf333-f7a7-48b2-91ad-f9135a07f5a9",
+    "data": "2026-11-18",
+    "hora": "15:00:16",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "feab9be3-21c7-4fb6-aa0f-09f09bf68548",
+    "data": "2026-11-18",
+    "hora": "15:00:17",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "03e47c69-0118-438d-90b9-8fc9f67d7021",
+    "data": "2026-11-18",
+    "hora": "15:00:17",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_cb47cfc6445c (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "c9866609-23fd-4842-b9c2-78be90818087",
+    "data": "2026-11-18",
+    "hora": "15:00:17",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_e9c50d82fa56 (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "c66da91c-e6e2-4bfc-8c88-5a226536f2fa",
+    "data": "2026-11-18",
+    "hora": "15:00:17",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "cca2e6a3-f057-4363-9e0d-701c1def4b38",
+    "data": "2026-11-18",
+    "hora": "15:03:39",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "44f44d3d-cc5a-4a49-97bb-c8bb2c8762a1",
+    "data": "2026-11-18",
+    "hora": "15:03:39",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "d67384a2-792d-4262-a8db-e4a097d1c3e1",
+    "data": "2026-11-18",
+    "hora": "15:03:40",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_271b6a7c43a7 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "2c36a53d-f8c5-4810-9c3f-818258942f3f",
+    "data": "2026-11-18",
+    "hora": "15:03:40",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_de28133f869b (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "768b90f4-9cb1-4506-841a-2d9c3aa44c66",
+    "data": "2026-11-18",
+    "hora": "15:03:40",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_c6f00249153d (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "13d2af43-d50e-4738-a98d-860836051284",
+    "data": "2026-11-18",
+    "hora": "15:03:41",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-k6qu0d, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "134dea2c-01ce-4d8d-9ca7-9494db743b0c",
+    "data": "2026-11-18",
+    "hora": "15:03:42",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "33be03f0-1b8f-4bad-ad29-9736c71cb764",
+    "data": "2026-11-18",
+    "hora": "15:03:42",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "840dcd64-a27d-4692-9ced-57ff71898abc",
+    "data": "2026-11-18",
+    "hora": "15:03:42",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "d6fb4d07-c81e-4587-b574-011a31790be1",
+    "data": "2026-11-18",
+    "hora": "15:03:43",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_6acc3648b9d6 (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "7dcdf3ad-66a2-4831-917b-9e2594001b71",
+    "data": "2026-11-18",
+    "hora": "15:03:43",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_3099fa38af43 (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "c1a0af6d-f803-4938-be63-7c053ad1cc9c",
+    "data": "2026-11-18",
+    "hora": "15:03:43",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "f31cb026-466d-4777-b3c6-5bcf9054767d",
+    "data": "2026-11-18",
+    "hora": "15:05:09",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "ca910a12-79fa-4bc9-bd0b-d611cbb3b17e",
+    "data": "2026-11-18",
+    "hora": "15:05:09",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "a8aaf2ee-955d-4f7c-b6e7-5289d9e63f45",
+    "data": "2026-11-18",
+    "hora": "15:05:10",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_ae95589b1516 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "ccb61dd8-8bb1-4c60-8464-fb01db3c13d4",
+    "data": "2026-11-18",
+    "hora": "15:05:10",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_a2cbcc6533d4 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "8bfbe5ac-3a2d-49b5-8f3f-943ea476ade8",
+    "data": "2026-11-18",
+    "hora": "15:05:10",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_c4fc0e3f8806 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "3a9e6ab2-b388-4587-97eb-1b654285c73e",
+    "data": "2026-11-18",
+    "hora": "15:05:11",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-fc5h28o, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "7ae520f2-f4c9-490a-b9fb-4ebdf37cabc4",
+    "data": "2026-11-18",
+    "hora": "15:05:12",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "654dab2a-a7b7-4069-a484-6aac89ed0c5d",
+    "data": "2026-11-18",
+    "hora": "15:05:13",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_51da7f47f671 (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "9c579f0a-9096-4afb-b3e5-c0345ee9d5d6",
+    "data": "2026-11-18",
+    "hora": "15:05:13",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_af2e17513df9 (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "dcbd6178-30a9-4c6b-9b68-4d82c4958770",
+    "data": "2026-11-18",
+    "hora": "15:05:13",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "44e35d2f-7eeb-440e-93da-5a71a0f704cc",
+    "data": "2026-11-18",
+    "hora": "15:05:14",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "798ba7dd-935a-4795-ad05-cf918aa321af",
+    "data": "2026-11-18",
+    "hora": "15:05:14",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "57111884-aee1-4d4d-94aa-9eaefd191e7a",
+    "data": "2026-11-18",
+    "hora": "15:09:41",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "c8813ae6-aba7-40ad-870b-ad8674b93056",
+    "data": "2026-11-18",
+    "hora": "15:09:41",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "71a509b8-29ec-404c-9e22-08a506cdde2d",
+    "data": "2026-11-18",
+    "hora": "15:09:41",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_b0b40a370ce6 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "78013cef-9d7a-44e9-8b05-b05ca883dbe3",
+    "data": "2026-11-18",
+    "hora": "15:09:41",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_4c28b85fca74 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "c8646972-e07e-4675-95b9-008e92033e62",
+    "data": "2026-11-18",
+    "hora": "15:09:41",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_7366a511ce75 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "af2a6ae8-9c88-4200-a738-9275424869e7",
+    "data": "2026-11-18",
+    "hora": "15:09:42",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-2857fh, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "6707b005-ab61-45ec-8366-83efa160ee2d",
+    "data": "2026-11-18",
+    "hora": "15:09:43",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "4eba1e05-edb5-48bc-bfa2-17c5471f0e04",
+    "data": "2026-11-18",
+    "hora": "15:09:44",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_9e89473e7b0b (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "44897a1a-1578-47fe-862b-73cfe9ad99e2",
+    "data": "2026-11-18",
+    "hora": "15:09:44",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_10cea07b6e5f (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "b278bd28-6027-4460-8695-2f0032fbe2ea",
+    "data": "2026-11-18",
+    "hora": "15:09:44",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "59db2d44-4755-435b-b6ab-a5f2affc5377",
+    "data": "2026-11-18",
+    "hora": "15:09:45",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "1a560509-1e62-463e-ae6e-bcac98c73eb8",
+    "data": "2026-11-18",
+    "hora": "15:09:45",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "4c25d6b8-afe7-4412-860d-0c1097ec1628",
+    "data": "2026-11-18",
+    "hora": "15:11:08",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "4b187d35-fc52-4b08-ac64-003e5e27abee",
+    "data": "2026-11-18",
+    "hora": "15:11:08",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "1c8fa35a-7506-475b-a1d1-80d4d0c1fa3c",
+    "data": "2026-11-18",
+    "hora": "15:11:09",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_10612c37f195 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "b69b6732-bec2-4684-9955-cadd2108c08c",
+    "data": "2026-11-18",
+    "hora": "15:11:09",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_2ce956291935 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "3374ce13-2dbf-4aad-aef7-5fffbde300d4",
+    "data": "2026-11-18",
+    "hora": "15:11:09",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_4aac42bad0ab (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "0af51d9e-5f9f-4e8d-999b-ef86d0585b4b",
+    "data": "2026-11-18",
+    "hora": "15:11:10",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-usiyed, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "47c28d54-4be1-4c90-a64f-189aed98f2e5",
+    "data": "2026-11-18",
+    "hora": "15:11:11",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "cffc7a38-f7a7-4027-be02-ea194c227309",
+    "data": "2026-11-18",
+    "hora": "15:11:12",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "6dabec3f-4cde-4b7c-b669-b3226800770e",
+    "data": "2026-11-18",
+    "hora": "15:11:12",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "14bdcb17-3699-4202-8332-433f5febc4e7",
+    "data": "2026-11-18",
+    "hora": "15:11:13",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_503a88c30834 (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "8924c3de-5bbd-4104-86bb-c670aad46809",
+    "data": "2026-11-18",
+    "hora": "15:11:13",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_5318558fab8a (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "33c1d7f4-d491-4ccb-9c43-3ef3d62a34a9",
+    "data": "2026-11-18",
+    "hora": "15:11:13",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
   }
 ]

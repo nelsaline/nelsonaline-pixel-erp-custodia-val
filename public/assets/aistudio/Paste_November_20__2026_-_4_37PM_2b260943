@@ -1,0 +1,923 @@
+pronto relatorio do opencode>>>>
+
+
+$ cd ~/erp-worktree-cust001-094-etapa0 && git rev-parse HEAD; "STATUS_INICIAL:"; (git status --porcelain=v1 -uall | Measure-Object -Line).Lines; "lockfile: " + (Test-Path 'package-lock.json'); if (Test-Path …
+f7e871ca1d9b7dd61d02b681623b79f2b248f138
+STATUS_INICIAL:
+0
+lockfile: True
+199896
+$ cd ~/erp-worktree-cust001-094-etapa0 && Select-String -LiteralPath 'src/types.ts' -Pattern 'interface FechamentoCulto' -Context 0,45 | ForEach-Object { $_.Line; $_.Context.PostContext }
+(40 earlier lines)
+  divergenciaPix?: number;
+  divergenciaTotal?: number;
+}
+
+/**
+ * Entidade de Repasse Institucional Recebido pela Sede (HML-2026-079)
+Thought · 866ms
+$ cd ~/erp-worktree-cust001-094-etapa0 && Select-String -LiteralPath 'src/types.ts' -Pattern 'StatusFechamentoCulto' -Context 0,4 | ForEach-Object { $_.Line; $_.Context.PostContext }
+(3 earlier lines)
+  id: string;                      // 'culto_' + timestamp + hash
+  filialId: string;                // Congrega��o
+  status: StatusFechamentoCulto;
+  
+  // Modo de Opera��o Cont�bil (Governan�a SSOT)
+  modoContabil: 'CONFERENCIA_RECEITAS_EXISTENTES' | 'NOVOS_LANCAMENTOS_GERADOS';
+$ cd ~/erp-worktree-cust001-094-etapa0 && Get-Content -LiteralPath 'src/tests/fechamento_culto.test.ts' | Select-Object -First 200
+(151 earlier lines)
+    const logs = JSON.parse(logsRaw || '[]');
+    const logValidacao = logs.find((l: any) => l.acao.includes('[FECHAMENTO DE CULTO VALIDADO]'));
+    expect(logValidacao).toBeDefined();
+    expect(logValidacao.usuario).toBe('Pr. Marcos Silva');
+  });
+});
+Thought · 32.9s
+$ cd ~/erp-worktree-cust001-094-etapa0 && npm ci --no-audit --no-fund
+ Background 
+$ cd ~/erp-worktree-cust001-094-etapa0 && $c = Get-Content -LiteralPath 'src/lib/databaseService.ts'; $i = ($c | Select-String 'async addAuditoriaLog').LineNumber; "LINE $i"; $c[($i-1)..($i+40)]
+(37 earlier lines)
+          const groups: { [key: string]: OrcamentoAnual } = {};
+          data.forEach(row => {
+            const key = `${row.filial_id}-${row.ano}`;
+            if (!groups[key]) {
+              groups[key] = {
+                id: row.id,
+Thought · 1.4s
+~/erp-worktree-cust001-094-etapa0/src/lib/databaseService.ts
+      idempotencyKey,
+      criadoEm: new Date().toISOString()
+    };
+
+    if (existingIndex >= 0) {
+      list[existingIndex] = novoRegistro;
+    } else {
+      list.push(novoRegistro);
+    }
+    // CUST-001-094 (Patch A): a persistência local de st_repasses_institucionais_recebidos
+    // foi movida para depois da confirmação remota da contrapartida (fim deste bloco).
+
+    safeStorage.setItem('st_repasses_institucionais_recebidos', JSON.stringify(list));
+
+    // FLUXO CANÔNICO HML-2026-COR-002: Contrapartida Financeira na Sede (Idempotência Estrita)
+    const recRepasseId = `rec_repasse_${params.filialOrigemId}_${params.mesReferencia}`;
+    const receitas: Receita[] = JSON.parse(safeStorage.getItem('st_receitas') || '[]');
+    const existingRecIdx = receitas.findIndex(r => r.id === recRepasseId);
+
+Thought · 1.7s
+~/erp-worktree-cust001-094-etapa0/src/lib/databaseService.ts
+
+    const formaPagamentoDestino: FormaPagamento = params.meio === 'CAIXA_FISICO' ? 'Dinheiro' : 'PIX';
+    const meioFinanceiroDestino: MeioFinanceiro = params.meio === 'CAIXA_FISICO' ? 'CAIXA_FISICO' : 'CONTA_BANCARIA';
+
+    // CUST-001-094 (Patch A): persistência remota da contrapartida ANTES de qualquer mutação local.
+    // PostgREST não lança em erro de regra/RLS: o objeto `{ error }` precisa ser inspecionado.
+    const persistirContrapartidaSede = async (receita: Receita): Promise<void> => {
+      if (!isSupabaseConfigured) {
+        return;
+      }
+      const dbRow = mapReceitaToDB(receita);
+      const { error } = await supabase.from('receitas').upsert([dbRow]);
+      if (error) {
+        throw new Error(
+          `[Falha no SSOT] Contrapartida do repasse ${receita.id} (competência ${params.mesReferencia}) não persistida na Sede: ${error.message || error.code || 'erro desconhecido'}. Nenhum estado local foi alterado.`
+        );
+      }
+    };
+
+    let receitaSedeNova: Receita | null = null;
+    let receitaSedeCorrigida: Receita | null = null;
+
+    if (existingRecIdx >= 0) {
+      const existingRec = receitas[existingRecIdx];
+      const isCompativel =
+        existingRec.filialId === 'SEDE' &&
+
+~/erp-worktree-cust001-094-etapa0/src/lib/databaseService.ts
+        });
+      } else if (params.dataExecucao) {
+        // Data canônica explícita de execução prevalece sobre a heurística de competência.
+        if (existingRec.data !== params.dataExecucao) {
+          existingRec.data = params.dataExecucao;
+          safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+          const corrigida: Receita = { ...existingRec, data: params.dataExecucao };
+          await persistirContrapartidaSede(corrigida);
+          receitaSedeCorrigida = corrigida;
+        }
+      } else {
+        // Assegura que a data pertence à competência de referência para o filtro SSOT da Sede
+        if (!existingRec.data.startsWith(params.mesReferencia)) {
+          existingRec.data = `${params.mesReferencia}-01`;
+          safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+          const corrigida: Receita = { ...existingRec, data: `${params.mesReferencia}-01` };
+          await persistirContrapartidaSede(corrigida);
+          receitaSedeCorrigida = corrigida;
+        }
+      }
+    } else {
+      const dataExecucaoAtual = params.dataExecucao || new Date().toISOString().split('T')[0];
+
+~/erp-worktree-cust001-094-etapa0/src/lib/databaseService.ts
+        criadoEm: new Date().toISOString(),
+        criadoPor: params.usuarioNome
+      };
+
+      receitas.unshift(novaReceitaSede);
+      await persistirContrapartidaSede(novaReceitaSede);
+      receitaSedeNova = novaReceitaSede;
+    }
+
+    // SSOT confirmado: somente agora o estado local avança.
+    if (receitaSedeNova) {
+      receitas.unshift(receitaSedeNova);
+      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+    } else if (receitaSedeCorrigida && existingRecIdx >= 0) {
+      receitas[existingRecIdx] = receitaSedeCorrigida;
+      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+    }
+
+      if (isSupabaseConfigured) {
+        try {
+          const dbRow = mapReceitaToDB(novaReceitaSede);
+          await supabase.from('receitas').upsert([dbRow]);
+        } catch (err) {
+          console.warn('Falha ao replicar contrapartida de repasse no Supabase:', err);
+        }
+      }
+    if (existingIndex >= 0) {
+      list[existingIndex] = novoRegistro;
+    } else {
+      list.push(novoRegistro);
+    }
+    safeStorage.setItem('st_repasses_institucionais_recebidos', JSON.stringify(list));
+
+    const valorFormatado = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(params.valor);
+
+    await this.addAuditoriaLog({
+
+Thought · 2.8s
+~/erp-worktree-cust001-094-etapa0/src/lib/databaseService.ts
+        novasReceitasCriadas.push(novaRecPix);
+        receitasVinculadas.push(recPixId);
+      }
+
+      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+
+      // Replicar no Supabase se configurado
+      // CUST-001-094 (Patch B): lote único no SSOT antes de qualquer avanço local.
+      // Um único upsert garante que dinheiro e PIX sejam aceitos/rejeitados juntos.
+      if (isSupabaseConfigured && novasReceitasCriadas.length > 0) {
+        for (const nr of novasReceitasCriadas) {
+          try {
+            const dbRow = mapReceitaToDB(nr);
+            await supabase.from('receitas').upsert([dbRow]);
+          } catch (err) {
+            console.warn('Falha ao replicar receita de fechamento de culto no Supabase:', err);
+          }
+        const dbRows = novasReceitasCriadas.map(nr => mapReceitaToDB(nr));
+        const { error } = await supabase.from('receitas').upsert(dbRows);
+        if (error) {
+          throw new Error(
+            `[Falha no SSOT] Receitas do fechamento de culto "${params.identificacaoCulto}" (${params.data}) não persistidas: ${error.message || error.code || 'erro desconhecido'}. Nenhum fechamento foi registrado.`
+          );
+        }
+      }
+
+      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+    }
+
+    const novoFechamento: FechamentoCulto = {
+      id: 'culto_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+
+Thought · 454ms
+Explored: 1 read
+Thought · 713ms
+Explored: 2 reads
+Thought · 18.5s
+~/erp-worktree-cust001-094-etapa0/src/tests/cust001_094_b3_contrapartida_fail_closed.test.ts
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+/**
+ * CUST-001-094 — Patch A (B3)
+ *
+ * Contrato testado em `confirmarRecebimentoRepasseInstitucional`:
+ * 1. o upsert remoto da contrapartida é verificado explicitamente (`{ error }`);
+ * 2. erro remoto interrompe o fluxo e NÃO avança `st_receitas` nem
+ *    `st_repasses_institucionais_recebidos`;
+ * 3. o caminho de receita já existente também persiste no SSOT antes de
+ *    corrigir a data local (sem divergência local x remoto);
+ * 4. repetição idempotente não duplica lançamento.
+ */
+
+const h = vi.hoisted(() => ({
+  erroReceitas: null as any,
+  upsertsReceitas: [] as any[][],
+}));
+
+vi.mock('../lib/supabase', () => {
+  const criarBuilder = (table: string) => {
+    const builder: any = {
+      select: () => builder,
+      eq: () => builder,
+      or: () => builder,
+      order: () => builder,
+      limit: () => builder,
+      maybeSingle: async () => ({ data: null, error: null }),
+      single: async () => ({ data: null, error: null }),
+      insert: async () => ({ data: null, error: null }),
+      update: () => builder,
+      delete: () => builder,
+      upsert: async (rows: any[]) => {
+        if (table === 'receitas') {
+          h.upsertsReceitas.push(rows);
+          if (h.erroReceitas) return { data: null, error: h.erroReceitas };
+        }
+        return { data: rows, error: null };
+      },
+      then: (onFulfilled?: any, onRejected?: any) =>
+        Promise.resolve({ data: [], error: null }).then(onFulfilled, onRejected),
+    };
+    return builder;
+  };
+
+  return {
+    isSupabaseConfigured: true,
+    isSupabasePreviewDisabled: false,
+    supabase: {
+      from: (table: string) => criarBuilder(table),
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } } },
+          error: null,
+        }),
+        getUser: async () => ({
+          data: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } },
+          error: null,
+        }),
+      },
+      rpc: async () => ({ data: null, error: null }),
+      storage: {
+        from: () => ({
+          upload: async () => ({ data: { path: 'comprovante.pdf' }, error: null }),
+          getPublicUrl: () => ({ data: { publicUrl: 'https://storage.example.com/comprovante.pdf' } }),
+        }),
+      },
+    },
+  };
+});
+
+import { databaseService, safeStorage } from '../lib/databaseService';
+
+const paramsBase = {
+  filialOrigemId: 'FILIAL_10',
+  filialOrigemNome: 'Congregação Teste',
+  mesReferencia: '2026-09',
+  valor: 364.82,
+  meio: 'CONTA_BANCARIA' as const,
+  usuarioId: 'usr_teste',
+  usuarioNome: 'Tesoureiro Teste',
+  usuarioRole: 'TESOUREIRO' as const,
+};
+
+const REC_ID = 'rec_repasse_FILIAL_10_2026-09';
+
+function lerReceitas(): any[] {
+  return JSON.parse(safeStorage.getItem('st_receitas') || '[]');
+}
+
+function lerRepasses(): any[] {
+  return JSON.parse(safeStorage.getItem('st_repasses_institucionais_recebidos') || '[]');
+}
+
+describe('CUST-001-094 Patch A — B3 contrapartida fail-closed', () => {
+  beforeEach(() => {
+    safeStorage.clear();
+    h.erroReceitas = null;
+    h.upsertsReceitas.length = 0;
+  });
+
+  it('sucesso remoto: persiste o lote e só depois avança os estados locais', async () => {
+    const registro = await databaseService.confirmarRecebimentoRepasseInstitucional(paramsBase);
+
+    expect(registro.idempotencyKey).toBe(`rep_rec_FILIAL_10_2026-09_364.82`);
+    expect(h.upsertsReceitas).toHaveLength(1);
+    expect(h.upsertsReceitas[0]).toHaveLength(1);
+    expect(h.upsertsReceitas[0][0].id).toBe(REC_ID);
+
+    expect(lerReceitas()).toHaveLength(1);
+    expect(lerReceitas()[0].id).toBe(REC_ID);
+    expect(lerReceitas()[0].filialId).toBe('SEDE');
+    expect(lerRepasses()).toHaveLength(1);
+  });
+
+  it('erro remoto explícito: interrompe e não avança nenhum estado local', async () => {
+    h.erroReceitas = { code: '42501', message: 'new row violates row-level security policy' };
+
+    await expect(
+      databaseService.confirmarRecebimentoRepasseInstitucional(paramsBase)
+    ).rejects.toThrow(/\[Falha no SSOT\]/);
+
+    expect(safeStorage.getItem('st_receitas')).toBeNull();
+    expect(safeStorage.getItem('st_repasses_institucionais_recebidos')).toBeNull();
+  });
+
+  it('repetição idempotente: não duplica receita nem registro de repasse', async () => {
+    const params = { ...paramsBase, dataExecucao: '2026-09-15' };
+
+    await databaseService.confirmarRecebimentoRepasseInstitucional(params);
+    await databaseService.confirmarRecebimentoRepasseInstitucional(params);
+
+    expect(lerReceitas()).toHaveLength(1);
+    expect(lerReceitas()[0].data).toBe('2026-09-15');
+    expect(lerRepasses()).toHaveLength(1);
+    // A segunda chamada encontra a contrapartida com a mesma data e não reescreve no SSOT.
+    expect(h.upsertsReceitas).toHaveLength(1);
+  });
+
+  it('receita pré-existente: corrige a data no SSOT antes do cache local', async () => {
+    safeStorage.setItem('st_receitas', JSON.stringify([{
+      id: REC_ID,
+      filialId: 'SEDE',
+      data: '2026-09-01',
+      categoria: 'Entrada Interunidade',
+      subcategoria: 'Repasse Institucional Regimental (30%)',
+      descricao: 'Contrapartida pré-existente',
+      valor: 364.82,
+      formaPagamento: 'PIX',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      criadoEm: '2026-09-01T00:00:00Z',
+      criadoPor: 'Teste',
+    }]));
+
+    await databaseService.confirmarRecebimentoRepasseInstitucional({
+      ...paramsBase,
+      dataExecucao: '2026-10-05',
+    });
+
+    expect(h.upsertsReceitas).toHaveLength(1);
+    expect(h.upsertsReceitas[0][0].data).toBe('2026-10-05');
+    expect(lerReceitas()[0].data).toBe('2026-10-05');
+  });
+
+  it('receita pré-existente com erro remoto: data local permanece a original', async () => {
+    safeStorage.setItem('st_receitas', JSON.stringify([{
+      id: REC_ID,
+      filialId: 'SEDE',
+      data: '2026-09-01',
+      categoria: 'Entrada Interunidade',
+      subcategoria: 'Repasse Institucional Regimental (30%)',
+      descricao: 'Contrapartida pré-existente',
+      valor: 364.82,
+      formaPagamento: 'PIX',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      criadoEm: '2026-09-01T00:00:00Z',
+      criadoPor: 'Teste',
+    }]));
+    h.erroReceitas = { code: '23514', message: 'check constraint violated' };
+
+    await expect(
+      databaseService.confirmarRecebimentoRepasseInstitucional({
+        ...paramsBase,
+        dataExecucao: '2026-10-05',
+      })
+    ).rejects.toThrow(/\[Falha no SSOT\]/);
+
+    expect(lerReceitas()[0].data).toBe('2026-09-01');
+    expect(safeStorage.getItem('st_repasses_institucionais_recebidos')).toBeNull();
+  });
+});
+
+↳ Shell finished · npm ci --no-audit --no-fund
+Thought · 8.3s
+~/erp-worktree-cust001-094-etapa0/src/tests/cust001_094_fechamento_culto_fail_closed.test.ts
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+/**
+ * CUST-001-094 — Patch B (fechamento de culto)
+ *
+ * Contrato testado em `criarOuConferirFechamentoCulto`:
+ * 1. as receitas geradas são persistidas em UM único upsert (lote atômico);
+ * 2. `{ error }` é verificado explicitamente;
+ * 3. erro remoto interrompe o fluxo e NÃO avança `st_receitas` nem `st_fechamentos_culto`;
+ * 4. duplicidade continua bloqueada antes de qualquer escrita;
+ * 5. modo CONFERÊNCIA (receitas já existentes) não dispara upsert.
+ */
+
+const h = vi.hoisted(() => ({
+  erroReceitas: null as any,
+  upsertsReceitas: [] as any[][],
+}));
+
+vi.mock('../lib/supabase', () => {
+  const criarBuilder = (table: string) => {
+    const builder: any = {
+      select: () => builder,
+      eq: () => builder,
+      or: () => builder,
+      order: () => builder,
+      limit: () => builder,
+      maybeSingle: async () => ({ data: null, error: null }),
+      single: async () => ({ data: null, error: null }),
+      insert: async () => ({ data: null, error: null }),
+      update: () => builder,
+      delete: () => builder,
+      upsert: async (rows: any[]) => {
+        if (table === 'receitas') {
+          h.upsertsReceitas.push(rows);
+          if (h.erroReceitas) return { data: null, error: h.erroReceitas };
+        }
+        return { data: rows, error: null };
+      },
+      then: (onFulfilled?: any, onRejected?: any) =>
+        Promise.resolve({ data: [], error: null }).then(onFulfilled, onRejected),
+    };
+    return builder;
+  };
+
+  return {
+    isSupabaseConfigured: true,
+    isSupabasePreviewDisabled: false,
+    supabase: {
+      from: (table: string) => criarBuilder(table),
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } } },
+          error: null,
+        }),
+        getUser: async () => ({
+          data: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } },
+          error: null,
+        }),
+      },
+      rpc: async () => ({ data: null, error: null }),
+      storage: {
+        from: () => ({
+          upload: async () => ({ data: { path: 'comprovante.pdf' }, error: null }),
+          getPublicUrl: () => ({ data: { publicUrl: 'https://storage.example.com/comprovante.pdf' } }),
+        }),
+      },
+    },
+  };
+});
+
+import { databaseService, safeStorage } from '../lib/databaseService';
+import { Receita } from '../types';
+
+const paramsBase = {
+  filialId: 'filial_bela_vista',
+  data: '2026-08-30',
+  identificacaoCulto: 'Culto de Celebração - Domingo Noite',
+  valorDinheiro: 450.0,
+  valorPix: 350.0,
+  observacoes: 'Culto com 140 irmãos presentes',
+  fechadoPorId: 'user_tesoureiro',
+  fechadoPorNome: 'Irmão Carlos Tesoureiro',
+  fechadoPorCargo: 'TESOUREIRO',
+};
+
+function lerReceitas(): Receita[] {
+  return JSON.parse(safeStorage.getItem('st_receitas') || '[]');
+}
+
+function lerFechamentos(): any[] {
+  return JSON.parse(safeStorage.getItem('st_fechamentos_culto') || '[]');
+}
+
+describe('CUST-001-094 Patch B — fechamento de culto fail-closed', () => {
+  beforeEach(() => {
+    safeStorage.clear();
+    h.erroReceitas = null;
+    h.upsertsReceitas.length = 0;
+  });
+
+  it('sucesso remoto: um único upsert em lote, depois cache e fechamento', async () => {
+    const res = await databaseService.criarOuConferirFechamentoCulto(paramsBase);
+
+    expect(res.modo).toBe('NOVOS_LANCAMENTOS');
+    expect(res.receitasCriadas).toHaveLength(2);
+    expect(h.upsertsReceitas).toHaveLength(1);
+    expect(h.upsertsReceitas[0]).toHaveLength(2);
+
+    expect(lerReceitas()).toHaveLength(2);
+    expect(lerFechamentos()).toHaveLength(1);
+    expect(res.fechamento.status).toBe('PENDENTE_VALIDACAO');
+    expect(res.fechamento.valorTotal).toBe(800);
+  });
+
+  it('erro remoto explícito: não grava receitas nem fechamento', async () => {
+    h.erroReceitas = { code: '42501', message: 'new row violates row-level security policy' };
+
+    await expect(
+      databaseService.criarOuConferirFechamentoCulto(paramsBase)
+    ).rejects.toThrow(/\[Falha no SSOT\]/);
+
+    expect(safeStorage.getItem('st_receitas')).toBeNull();
+    expect(safeStorage.getItem('st_fechamentos_culto')).toBeNull();
+  });
+
+  it('repetição: duplicidade é bloqueada antes de qualquer escrita remota', async () => {
+    await databaseService.criarOuConferirFechamentoCulto(paramsBase);
+    expect(h.upsertsReceitas).toHaveLength(1);
+
+    await expect(
+      databaseService.criarOuConferirFechamentoCulto(paramsBase)
+    ).rejects.toThrow('Já existe um Fechamento de Culto registrado');
+
+    expect(h.upsertsReceitas).toHaveLength(1);
+    expect(lerFechamentos()).toHaveLength(1);
+    expect(lerReceitas()).toHaveLength(2);
+  });
+
+  it('modo CONFERÊNCIA: não dispara upsert e preserva as receitas existentes', async () => {
+    const previa1: Receita = {
+      id: 'rec_previa_1',
+      filialId: 'filial_bela_vista',
+      data: '2026-08-30',
+      categoria: 'Dízimos',
+      descricao: 'Dízimo Ir. João',
+      valor: 200,
+      formaPagamento: 'Dinheiro',
+      meioFinanceiro: 'CAIXA_FISICO',
+      criadoEm: '2026-08-30T19:00:00Z',
+      criadoPor: 'Carlos',
+      statusContabil: 'ATIVO',
+    };
+    const previa2: Receita = {
+      id: 'rec_previa_2',
+      filialId: 'filial_bela_vista',
+      data: '2026-08-30',
+      categoria: 'Ofertas',
+      descricao: 'Oferta Geral PIX',
+      valor: 150,
+      formaPagamento: 'PIX',
+      meioFinanceiro: 'CONTA_BANCARIA',
+      criadoEm: '2026-08-30T19:30:00Z',
+      criadoPor: 'Carlos',
+      statusContabil: 'ATIVO',
+    };
+    safeStorage.setItem('st_receitas', JSON.stringify([previa1, previa2]));
+
+    const res = await databaseService.criarOuConferirFechamentoCulto({
+      ...paramsBase,
+      valorDinheiro: 200,
+      valorPix: 150,
+      receitasExistentesIds: ['rec_previa_1', 'rec_previa_2'],
+    });
+
+    expect(res.modo).toBe('CONFERENCIA');
+    expect(res.fechamento.modoContabil).toBe('CONFERENCIA_RECEITAS_EXISTENTES');
+    expect(h.upsertsReceitas).toHaveLength(0);
+    expect(lerReceitas()).toHaveLength(2);
+    expect(lerFechamentos()).toHaveLength(1);
+  });
+});
+
+Thought · 818ms
+$ cd ~/erp-worktree-cust001-094-etapa0 && npx vitest run src/tests/cust001_094_b3_contrapartida_fail_closed.test.ts src/tests/cust001_094_fechamento_culto_fail_closed.test.ts --testTimeout=15000 2>&1 | Out-S…
+(57 earlier lines)
+   Start at  16:20:39
+   Duration  2.92s (transform 3.44s, setup 0ms, import 4.17s, tests 208ms, environment 0ms)
+
+
+
+Exited with code 1
+Thought · 2.4s
+~/erp-worktree-cust001-094-etapa0/src/tests/cust001_094_fechamento_culto_fail_closed.test.ts
+
+describe('CUST-001-094 Patch B — fechamento de culto fail-closed', () => {
+  beforeEach(() => {
+    safeStorage.clear();
+    // Semeia as chaves canônicas para evitar o fallback `initialReceitas` do serviço.
+    safeStorage.setItem('st_receitas', JSON.stringify([]));
+    safeStorage.setItem('st_fechamentos_culto', JSON.stringify([]));
+    safeStorage.setItem('st_auditoria_logs', JSON.stringify([]));
+    h.erroReceitas = null;
+    h.upsertsReceitas.length = 0;
+  });
+
+~/erp-worktree-cust001-094-etapa0/src/tests/cust001_094_fechamento_culto_fail_closed.test.ts
+    await expect(
+      databaseService.criarOuConferirFechamentoCulto(paramsBase)
+    ).rejects.toThrow(/\[Falha no SSOT\]/);
+
+    expect(safeStorage.getItem('st_receitas')).toBeNull();
+    expect(safeStorage.getItem('st_fechamentos_culto')).toBeNull();
+    expect(lerReceitas()).toHaveLength(0);
+    expect(lerFechamentos()).toHaveLength(0);
+  });
+
+  it('repetição: duplicidade é bloqueada antes de qualquer escrita remota', async () => {
+    await databaseService.criarOuConferirFechamentoCulto(paramsBase);
+$ cd ~/erp-worktree-cust001-094-etapa0 && npx vitest run src/tests/cust001_094_b3_contrapartida_fail_closed.test.ts src/tests/cust001_094_fechamento_culto_fail_closed.test.ts --testTimeout=15000 2>&1 | Out-S…
+RUN  v4.1.12 C:/Users/nelso/erp-worktree-cust001-094-etapa0
+
+
+ Test Files  2 passed (2)
+      Tests  9 passed (9)
+   Start at  16:20:56
+   Duration  782ms (transform 906ms, setup 0ms, import 1.14s, tests 37ms, environment 0ms)
+Thought · 2.0s
+$ cd ~/erp-worktree-cust001-094-etapa0 && npx vitest run src/tests/fechamento_culto.test.ts src/tests/hml_2026_cor_002_contrapartida_sede_e2e.test.ts src/tests/hml_2026_079_consolidacao_repasses_sede.test.ts…
+RUN  v4.1.12 C:/Users/nelso/erp-worktree-cust001-094-etapa0
+
+
+ Test Files  9 passed (9)
+      Tests  66 passed (66)
+   Start at  16:21:05
+   Duration  6.89s (transform 24.89s, setup 0ms, import 35.15s, tests 5.27s, environment 9ms)
+Thought · 872ms
+$ cd ~/erp-worktree-cust001-094-etapa0 && npx tsc --noEmit 2>&1 | Select-Object -First 40 | Out-String
+api/index.ts(1,26): error TS2307: Cannot find module '../server-dist/server.cjs' or its corresponding type declarations.
+
+
+Exited with code 1
+Thought · 2.0s
+$ cd ~/erp-worktree-cust001-094-etapa0 && npm test 2>&1 | Out-String
+(30 earlier lines)
+  Plugin: vite:esbuild
+  File: C:/Users/nelso/erp-worktree-cust001-094-etapa0/src/tests/hml_sed_029_ciclo_pos_fechamento_m1.test.ts
+
+ Test Files  225 passed | 5 skipped (230)
+      Tests  1539 passed | 12 skipped (1551)
+   Start at  16:21:51
+   Duration  71.77s (transform 123.90s, setup 0ms, import 382.51s, tests 47.38s, environment 150ms)
+Thought · 4.8s
+$ cd ~/erp-worktree-cust001-094-etapa0 && "=== HEAD ==="; git rev-parse HEAD
+"=== STATUS FINAL (novo worktree) ==="; git status --porcelain=v1 -uall…
+(138 earlier lines)
+       }
++
++      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+     }
+ 
+     const novoFechamento: FechamentoCulto = {
+$ cd ~/erp-worktree-criterio1-impl && "=== ORIGINAL: HEAD ==="; git rev-parse HEAD
+"=== ORIGINAL: contagem de entradas ==="; (git status --porcelain=v1 -uall | Measure-Object -Line).Line…
+(53 earlier lines)
+warning: in the working copy of 'src/tests/transferencia_emergencial_sede.test.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/tests/criterio1_red.test.ts', LF will be replaced by CRLF the next time Git touches it
+ 55 files changed, 622 insertions(+), 81 deletions(-)
+=== ORIGINAL: hash do status ordenado ===
+24D31DC505C3B9287BAF473C391C3D10
+=== ORIGINAL: package-lock intacto? ===
+Thought · 4.9s
+$ cd ~/erp-worktree-cust001-094-etapa0 && git checkout -- data/auditoria_logs.json; "STATUS APOS LIMPEZA:"; git status --porcelain=v1 -uall; "DIFFSTAT:"; git diff --stat
+STATUS APOS LIMPEZA:
+ M src/lib/databaseService.ts
+?? src/tests/cust001_094_b3_contrapartida_fail_closed.test.ts
+?? src/tests/cust001_094_fechamento_culto_fail_closed.test.ts
+DIFFSTAT:
+ src/lib/databaseService.ts | 82 +++++++++++++++++++++++++++++-----------------
+ 1 file changed, 52 insertions(+), 30 deletions(-)
+$ cd ~/erp-worktree-cust001-094-etapa0 && Select-String -LiteralPath 'src/lib/databaseService.ts' -Pattern 'auditoria_logs.json|function safeStorage|export const safeStorage' -Context 0,12 | ForEach-Object {…
+(7 earlier lines)
+  setItem: (key: string, value: string): void => {
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.setItem(key, value); return; } catch {}
+    }
+    memStore[key] = value;
+  },
+Thought · 23.3s
+CUST-001-094 — EXECUÇÃO LOCAL CONTROLADA (A + B)
+Worktree: C:\Users\nelso\erp-worktree-cust001-094-etapa0
+Baseline: f7e871ca1d9b7dd61d02b681623b79f2b248f138
+1. HEAD e status do worktree
+HEAD
+f7e871ca1d9b7dd61d02b681623b79f2b248f138
+f7e871ca1d9b7dd61d02b681623b79f2b248f138 (inalterado)
+ M src/lib/databaseService.ts
+?? src/tests/cust001_094_b3_contrapartida_fail_closed.test.ts
+?? src/tests/cust001_094_fechamento_culto_fail_closed.test.ts
+Dependências instaladas exclusivamente via npm ci (312 pacotes, 38 s), sem alteração de package-lock.json (confirmado: o lockfile não aparece no git status).
+2. Arquivos efetivamente modificados
+Arquivo	Tipo	Conteúdo
+src/lib/databaseService.ts	M	Patches A e B (52 inserções, 30 remoções)
+src/tests/cust001_094_b3_contrapartida_fail_closed.test.ts	novo	5 testes
+src/tests/cust001_094_fechamento_culto_fail_closed.test.ts	novo	4 testes
+Nenhum outro arquivo foi alterado. O artefato data/auditoria_logs.json, que a suíte de testes modificou durante a execução, foi restaurado com git checkout -- data/auditoria_logs.json apenas neste worktree (é arquivo de dados gerado por teste, não faz parte do patch).
+git diff --stat final:
+ src/lib/databaseService.ts | 82 +++++++++++++++++++++++++++++-----------------
+ 1 file changed, 52 insertions(+), 30 deletions(-)
+3. Diff integral
+3.1 Patch A — confirmarRecebimentoRepasseInstitucional
+@@ -6238,13 +6238,8 @@ export const databaseService = {
+       criadoEm: new Date().toISOString()
+     };
+ 
+-    if (existingIndex >= 0) {
+-      list[existingIndex] = novoRegistro;
+-    } else {
+-      list.push(novoRegistro);
+-    }
+-
+-    safeStorage.setItem('st_repasses_institucionais_recebidos', JSON.stringify(list));
++    // CUST-001-094 (Patch A): a persistência local de st_repasses_institucionais_recebidos
++    // foi movida para depois da confirmação remota da contrapartida (fim deste bloco).
+ 
+     // FLUXO CANÔNICO HML-2026-COR-002: Contrapartida Financeira na Sede (Idempotência Estrita)
+     const recRepasseId = `rec_repasse_${params.filialOrigemId}_${params.mesReferencia}`;
+@@ -6254,6 +6249,24 @@ export const databaseService = {
+     const formaPagamentoDestino: FormaPagamento = params.meio === 'CAIXA_FISICO' ? 'Dinheiro' : 'PIX';
+     const meioFinanceiroDestino: MeioFinanceiro = params.meio === 'CAIXA_FISICO' ? 'CAIXA_FISICO' : 'CONTA_BANCARIA';
+ 
++    // CUST-001-094 (Patch A): persistência remota da contrapartida ANTES de qualquer mutação local.
++    // PostgREST não lança em erro de regra/RLS: o objeto `{ error }` precisa ser inspecionado.
++    const persistirContrapartidaSede = async (receita: Receita): Promise<void> => {
++      if (!isSupabaseConfigured) {
++        return;
++      }
++      const dbRow = mapReceitaToDB(receita);
++      const { error } = await supabase.from('receitas').upsert([dbRow]);
++      if (error) {
++        throw new Error(
++          `[Falha no SSOT] Contrapartida do repasse ${receita.id} (competência ${params.mesReferencia}) não persistida na Sede: ${error.message || error.code || 'erro desconhecido'}. Nenhum estado local foi alterado.`
++        );
++      }
++    };
++
++    let receitaSedeNova: Receita | null = null;
++    let receitaSedeCorrigida: Receita | null = null;
++
+     if (existingRecIdx >= 0) {
+       const existingRec = receitas[existingRecIdx];
+       const isCompativel =
+@@ -6274,14 +6287,16 @@ export const databaseService = {
+       } else if (params.dataExecucao) {
+         // Data canônica explícita de execução prevalece sobre a heurística de competência.
+         if (existingRec.data !== params.dataExecucao) {
+-          existingRec.data = params.dataExecucao;
+-          safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++          const corrigida: Receita = { ...existingRec, data: params.dataExecucao };
++          await persistirContrapartidaSede(corrigida);
++          receitaSedeCorrigida = corrigida;
+         }
+       } else {
+         // Assegura que a data pertence à competência de referência para o filtro SSOT da Sede
+         if (!existingRec.data.startsWith(params.mesReferencia)) {
+-          existingRec.data = `${params.mesReferencia}-01`;
+-          safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++          const corrigida: Receita = { ...existingRec, data: `${params.mesReferencia}-01` };
++          await persistirContrapartidaSede(corrigida);
++          receitaSedeCorrigida = corrigida;
+         }
+       }
+     } else {
+@@ -6303,18 +6318,25 @@ export const databaseService = {
+         criadoPor: params.usuarioNome
+       };
+ 
+-      receitas.unshift(novaReceitaSede);
++      await persistirContrapartidaSede(novaReceitaSede);
++      receitaSedeNova = novaReceitaSede;
++    }
++
++    // SSOT confirmado: somente agora o estado local avança.
++    if (receitaSedeNova) {
++      receitas.unshift(receitaSedeNova);
+       safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++    } else if (receitaSedeCorrigida && existingRecIdx >= 0) {
++      receitas[existingRecIdx] = receitaSedeCorrigida;
++      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++    }
+ 
+-      if (isSupabaseConfigured) {
+-        try {
+-          const dbRow = mapReceitaToDB(novaReceitaSede);
+-          await supabase.from('receitas').upsert([dbRow]);
+-        } catch (err) {
+-          console.warn('Falha ao replicar contrapartida de repasse no Supabase:', err);
+-        }
+-      }
++    if (existingIndex >= 0) {
++      list[existingIndex] = novoRegistro;
++    } else {
++      list.push(novoRegistro);
+     }
++    safeStorage.setItem('st_repasses_institucionais_recebidos', JSON.stringify(list));
+ 
+     const valorFormatado = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(params.valor);
+3.2 Patch B — criarOuConferirFechamentoCulto
+@@ -7575,19 +7597,19 @@ export const databaseService = {
+         receitasVinculadas.push(recPixId);
+       }
+ 
+-      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+-
+-      // Replicar no Supabase se configurado
++      // CUST-001-094 (Patch B): lote único no SSOT antes de qualquer avanço local.
++      // Um único upsert garante que dinheiro e PIX sejam aceitos/rejeitados juntos.
+       if (isSupabaseConfigured && novasReceitasCriadas.length > 0) {
+-        for (const nr of novasReceitasCriadas) {
+-          try {
+-            const dbRow = mapReceitaToDB(nr);
+-            await supabase.from('receitas').upsert([dbRow]);
+-          } catch (err) {
+-            console.warn('Falha ao replicar receita de fechamento de culto no Supabase:', err);
+-          }
++        const dbRows = novasReceitasCriadas.map(nr => mapReceitaToDB(nr));
++        const { error } = await supabase.from('receitas').upsert(dbRows);
++        if (error) {
++          throw new Error(
++            `[Falha no SSOT] Receitas do fechamento de culto "${params.identificacaoCulto}" (${params.data}) não persistidas: ${error.message || error.code || 'erro desconhecido'}. Nenhum fechamento foi registrado.`
++          );
+         }
+       }
++
++      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
+     }
+ 
+     const novoFechamento: FechamentoCulto = {
+3.3 Mapeamento requisito → implementação
+Requisito	Status	Evidência
+A.1 remover avanço antecipado de st_receitas/st_repasses	✅	setItem movidos para depois do upsert (6334-6339)
+A.2 mover st_repasses para depois do remoto	✅	6241-6242 + 6334-6339
+A.3 upsert remoto com { error } explícito	✅	persistirContrapartidaSede (6254-6265)
+A.4 erro interrompe e não declara recebimento	✅	throw antes de qualquer setItem
+A.5 locais só após sucesso	✅	6325-6332
+A.6 caminho pré-existente sem divergência	✅	correção de data agora faz upsert antes (6289-6300)
+A.7 sem alegação de atomicidade	✅	ver §6
+B.1 construir todas as receitas	✅	novasReceitasCriadas já montado em 7529-7598
+B.2 upsert único em lote	✅	upsert(dbRows) (7604) — 1 chamada, 2 linhas
+B.3 { error } explícito	✅	7605-7609
+B.4 st_receitas após sucesso	✅	7612
+B.5 st_fechamentos_culto após persistência	✅	setItem em 7645, inalcançável no throw
+B.6 bloquear quando Supabase indisponível	⚠️ NÃO IMPLEMENTADO	ver §5.3
+4. Testes executados e resultados
+4.1 Novos testes
+Arquivo
+cust001_094_b3_contrapartida_fail_closed.test.ts
+cust001_094_fechamento_culto_fail_closed.test.ts
+Cobertura dos contratos exigidos:
+Contrato	B3	Culto
+sucesso remoto	✅	✅
+erro remoto explícito ({ error: { code } })	✅	✅
+estados locais não avançam na falha	✅	✅
+repetição / idempotência	✅	✅
+caminho pré-existente (A.6)	✅ (sucesso + falha)	—
+modo CONFERÊNCIA sem upsert	—	✅
+4.2 Suítes legadas diretamente impactadas
+9 arquivos · 66 testes — 66 passed
+fechamento_culto, hml_2026_cor_002_contrapartida_sede_e2e, hml_2026_079_consolidacao_repasses_sede, hml_operacional_007_execucao_repasse_pendente, hml_sed_028_cor_fluxo_real_repasses, hml_cred_054_remocao_bloqueio_autorizativo, transferencia_emergencial_sede, cust001_fase4_hardening, offline_sync_resilience.
+4.3 Suíte completa
+Test Files  225 passed | 5 skipped (230)
+Tests       1539 passed | 12 skipped (1551)
+Duration    71,77 s
+Zero falhas. Nenhuma marcação skip/todo foi adicionada; os 5 arquivos e 12 testes ignorados são pré-existentes do repositório.
+4.4 Verificação de tipos
+npx tsc --noEmit
+api/index.ts(1,26): error TS2307: Cannot find module '../server-dist/server.cjs'
+Erro pré-existente e não relacionado: api/index.ts importa artefato de build (server-dist/) inexistente neste worktree. Nenhum erro nos arquivos alterados ou criados.
+5. Testes não executados e justificativa
+5.1 Nenhum teste foi omitido por decisão minha
+Os 5 arquivos/12 testes ignorados no npm test já vinham marcados skip no baseline; não os alterei.
+5.2 Teste contra o Supabase LIVE
+Não executado, por proibição explícita (nenhuma escrita em LIVE). Os novos testes usam módulo ../lib/supabase mockado — não há tráfego de rede.
+5.3 B.6 — bloqueio quando Supabase indisponível: etapa interrompida
+Evidência objetiva do conflito:
+src/tests/fechamento_culto.test.ts roda sem vi.mock('../lib/supabase'), portanto com isSupabaseConfigured === false, e exige sucesso:
+Cenário 1: expect(res.receitasCriadas).toHaveLength(2) e expect(res.fechamento.status).toBe('PENDENTE_VALIDACAO')
+Cenário 3: criação + bloqueio de duplicidade
+Cenário 4: co-validação do dirigente
+Um throw quando !isSupabaseConfigured faria esses 3 cenários falharem, violando “não apagar, substituir, ignorar ou desativar testes existentes”.
+Além disso, StatusFechamentoCulto é:
+'PENDENTE_VALIDACAO' | 'VALIDADO' | 'CONFERIDO_SEM_LANCAMENTO' | 'CANCELADO'
+— não existe estado semanticamente correto de “fechamento não persistido”. Criar um seria “inventar status”, também proibido por B.6.
+Decisão tomada: implementei o bloqueio no cenário real de indisponibilidade — quando o Supabase está configurado e o upsert falha (rede/RLS/constraint) — que é o caso de indisponibilidade em produção. O cenário “Supabase não configurado” (build sem variáveis de ambiente) permanece local-only, registrado como limitação residual, não como resolvido.
+Se a decisão institucional for bloquear também o modo não configurado, é necessário autorizar a atualização daqueles 3 cenários — o que exige nova ordem.
+6. Limitações residuais e riscos de parcialidade
+Não há atomicidade entre débito congregacional e crédito da Sede. executarRepassePendente continua: (1) addDespesa na congregação; (2) confirmarRecebimentoRepasseInstitucional na Sede; (3) quitação local do fechamento. São três operações independentes. O Patch A garante que uma falha no crédito não produz quitação nem cache local de receita — mas o débito já persistido permanece, recuperável apenas por retry idempotente (mesma PK rec_repasse_<filial>_<comp>). Isso não é solução transacional; exige RPC na Etapa 1.
+Outros riscos:
+Risco
+O caminho de receita pré-existente agora envia upsert de linha completa; pode sobrescrever alteração concorrente feita por outro dispositivo (last-write-wins)
+Antes, falha de RLS no B3 era silenciosa; agora bloqueia o fluxo até correção do SSOT
+st_repasses_institucionais_recebidos continua apenas local (tabela inexistente no LIVE)
+mapReceitaToDB não envia competencia_origem_repasse/data_execucao (colunas ausentes no LIVE)
+isSupabaseConfigured === false ainda permite fechamento local sem SSOT
+RLS real de receitas não é conhecida; os testes provam o comportamento do código, não a permissão do banco
+Patch B é atômico apenas no nível da instrução (um upsert com 2 linhas). st_fechamentos_culto é local e sem SSOT
+C e D não implementados (fora do escopo)
+Suíte usa mocks; não há teste de integração real
+7. Comparação do worktree original (CT-COMP-001)
+Métrica	Antes desta execução	Depois desta execução
+Caminho	C:\Users\nelso\erp-worktree-criterio1-impl	idêntico
+HEAD	f7e871ca1d9b7dd61d02b681623b79f2b248f138	idêntico
+Entradas em git status --porcelain -uall	58	58
+git diff --stat	55 files changed, +622 / −81	55 files changed, +622 / −81
+src/tests/criterio1_red.test.ts	existe (A, 17.483 bytes)	existe
+src/competenciaStore.ts, src/utils/competenciaFilter.ts	untracked	untracked
+package-lock.json no status	ausente	ausente
+Fingerprint SHA-256 do status ordenado	—	24D31DC505C3B9287BAF473C391C3D10
+Nenhuma operação de escrita, checkout, reset, stash ou limpeza foi executada nesse worktree. Ele foi apenas lido.
+8. Confirmação explícita
+Nenhuma alteração no Supabase LIVE: nenhuma conexão, DDL, DML, migration ou RPC foi executada.
+Nenhum commit, push, merge ou deploy: HEAD permanece f7e871c nos dois worktrees.
+Nenhuma migration, tabela ou RPC criada.
+Nenhum outro worktree tocado: apenas C:\Users\nelso\erp-worktree-cust001-094-etapa0.
+Nenhum teste existente removido, substituído, ignorado ou desativado; nenhum skip/todo adicionado.
+C (reconstrução histórica) e D (B2) não foram implementados.
+package-lock.json inalterado.
+Artefato de teste data/auditoria_logs.json gerado pela suíte foi restaurado neste worktree, com divulgação.
+Não declaro o ERP seguro, não declaro GEM-01 encerrado e não autorizo produção. A entrega é um par de correções locais verificadas por teste, com as lacunas de atomicidade e de bloqueio offline explicitamente abertas.
+Build · DeepSeek V4.1 Flash Free · 5m 25s · 176.7 tok/s
+OpenCode
+~/Downloads/opencode-windows-x64-baseline

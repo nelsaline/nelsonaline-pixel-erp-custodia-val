@@ -29,6 +29,8 @@ import { SYSTEM_CONFIG } from '../config/institucional';
 import { DespesasReport } from '../reports/modules/DespesasReport';
 import { PrintService } from '../services/PrintService';
 import { ModalRetificarCustodiaDespesa } from './retificacao/ModalRetificarCustodiaDespesa';
+import { useCompetencia } from '../context/CompetenciaContext';
+import { obterDataSugeridaCompetencia, obterCompetenciaDespesa } from '../utils/dateUtils';
 
 interface DespesasListProps {
   despesas: Despesa[];
@@ -103,6 +105,9 @@ export default function DespesasList({
     isSedeViewer ? (currentFilial?.id && currentFilial.id !== 'SEDE' ? currentFilial.id : 'all') : currentUser.filialId
   );
 
+  const { competenciaAtiva } = useCompetencia();
+  const [selectedCompetencia, setSelectedCompetencia] = useState<string>(competenciaAtiva || '2026-11');
+
   const [categoriesList, setCategoriesList] = useState<string[]>(defaultCategories);
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [showNewCategoryForm, setShowNewCategoryForm] = useState(false);
@@ -138,7 +143,7 @@ export default function DespesasList({
   const [showPrintModal, setShowPrintModal] = useState(false);
 
   const [formData, setFormData] = useState({
-    data: new Date().toISOString().split('T')[0],
+    data: obterDataSugeridaCompetencia(competenciaAtiva || '2026-11'),
     filialId: isSedeViewer ? (currentFilial?.id || 'SEDE') : currentUser.filialId,
     categoria: defaultCategories[0],
     subcategoria: '',
@@ -165,6 +170,8 @@ export default function DespesasList({
 
   const filteredDespesas = despesas
     .filter(d => {
+      const mesDesp = obterCompetenciaDespesa(d);
+      const matchesCompetencia = selectedCompetencia === 'all' || mesDesp === selectedCompetencia;
       const desc = (d.descricao || '').toLowerCase();
       const forn = (d.fornecedor || '').toLowerCase();
       const cat = (d.categoria || '').toLowerCase();
@@ -175,7 +182,7 @@ export default function DespesasList({
       const matchesFilial = canFilterFiliais
         ? selectedFilial === 'all' || d.filialId === selectedFilial
         : d.filialId === currentUser.filialId;
-      return matchesSearch && matchesCategory && matchesCostCenter && matchesFilial;
+      return matchesCompetencia && matchesSearch && matchesCategory && matchesCostCenter && matchesFilial;
     })
     .sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
 
@@ -200,6 +207,11 @@ export default function DespesasList({
       return;
     }
     const valorNum = Number(formData.valor);
+    const targetComp = selectedCompetencia !== 'all' ? selectedCompetencia : (competenciaAtiva || '2026-11');
+    if (!formData.data.startsWith(targetComp)) {
+      setFeedback({ type: 'error', message: `A data da despesa (${formData.data}) deve pertencer à competência ativa (${targetComp}).` });
+      return;
+    }
     if (!formData.descricao.trim() || !Number.isFinite(valorNum) || valorNum <= 0 || !formData.fornecedor.trim()) {
       setFeedback({ type: 'error', message: 'Preencha fornecedor, descrição e um valor maior que zero.' });
       return;
@@ -947,7 +959,7 @@ export default function DespesasList({
 
       {/* Filters Panel */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-sm">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3.5">
           <div className="relative">
             <Search className="absolute left-3 top-3 h-4.5 w-4.5 text-slate-400" />
             <input
@@ -959,6 +971,19 @@ export default function DespesasList({
               className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent pl-9.5 pr-3 py-2.5 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500"
             />
           </div>
+
+          <select
+            id="filter-desp-competencia"
+            value={selectedCompetencia}
+            onChange={(e) => setSelectedCompetencia(e.target.value)}
+            className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500 font-bold"
+          >
+            <option value="all">Todas Competências</option>
+            <option value="2026-11">Novembro de 2026</option>
+            <option value="2026-10">Outubro de 2026</option>
+            <option value="2026-09">Setembro de 2026</option>
+            <option value="2026-12">Dezembro de 2026</option>
+          </select>
 
           <select
             id="filter-desp-category"

@@ -1,0 +1,201 @@
+---
+
+## 8. Plano de implementação futura
+
+Nenhuma fase é executada nesta missão. As fases são independentes quanto ao escopo, mas ordenadas por dependência.
+
+### Fase A — Integridade de usuários
+
+| Campo | Definição |
+|---|---|
+| **Escopo** | Loader validado, máquina de estados, anti-recriação, escrita atômica, LKG, remoção de credenciais fixas, migração de hash. |
+| **Arquivos/módulos potenciais** | `server.ts` (bootstrap 330–351, `readJSON`/`writeJSON` 197–218, rota de login), novo módulo de store de usuários, testes de usuários, documentação de runbook. |
+| **Pré-condições** | D-02/D-06/D-07 aprovados; backup inicial; janela de comunicação; ambiente de homologação isolado. |
+| **Testes unitários** | Estados do store; schema; normalização; hashes; escrita atômica; retorno de erro. |
+| **Testes de integração** | Startup com arquivo ausente/vazio/inválido; login fail-closed; convite; ativação. |
+| **Regressão** | Nenhuma escrita em caminho de erro; hash do original preservado; nenhuma recriação. |
+| **Aceite** | AC-A1–AC-A8. |
+| **Rollback** | Reverter deploy + restaurar LKG; **nunca** reativar credencial fixa. |
+| **Riscos** | Lockout em migração de hash; indisponibilidade durante corrupção; atrito de suporte. |
+
+### Fase B — Integridade da auditoria
+
+| Campo | Definição |
+|---|---|
+| **Escopo** | Append-only, idempotência, ordem, strict/best-effort, rotação, paginação, corrupção, monitoramento. |
+| **Arquivos/módulos potenciais** | `server.ts` (`appendAuditLog`, chamadas 500–2781, `/api/auditoria/list`), novo módulo de auditoria, health, testes. |
+| **Pré-condições** | D-12/D-13/D-14 aprovados; destino medido; plano de migração do histórico. |
+| **Testes unitários** | Append, dedupe, sequência, hash chain, strict/best-effort, corrupção. |
+| **Testes de integração** | Falha de auditoria em operação crítica → operação falha; corrupção → quarentena; paginação. |
+| **Regressão** | Nenhuma reescrita de histórico; nenhum evento perdido em concorrência. |
+| **Aceite** | AC-B1–AC-B8. |
+| **Rollback** | Dual-write/dual-read temporário; manter histórico antigo imutável. |
+| **Riscos** | Migração de histórico; indisponibilidade por strict; custo de armazenamento. |
+
+### Fase C — Segurança de ambiente
+
+| Campo | Definição |
+|---|---|
+| **Escopo** | Detecção monotônica, tratamento de sinais, cabeçalhos, bloqueio local, asserção de configuração, proteção administrativa. |
+| **Arquivos/módulos potenciais** | `shared/environment.ts`, `src/lib/environment.ts`, `server.ts` (`isProductionRuntime`, rotas de auth), `Login.tsx` (defesa secundária), configuração de deploy, testes. |
+| **Pré-condições** | D-16/D-17 aprovados; `APP_ENV` definido por ambiente; ambiente produtório para teste. |
+| **Testes unitários** | Matriz de sinais; conflitos; monotonicidade; cabeçalhos. |
+| **Testes de integração** | Requisição direta às rotas local em produtório → 503; spoofing → não relaxa. |
+| **Regressão** | Nenhum token emitido; nenhum mock de auth; health com motivo. |
+| **Aceite** | AC-C1–AC-C6. |
+| **Rollback** | Reverter configuração e deploy; manter auth local bloqueada por padrão (fail-safe). |
+| **Riscos** | Bloqueio indevido de dev/HML; dependência de configuração correta. |
+
+### Fase D — Persistência e recuperação
+
+| Campo | Definição |
+|---|---|
+| **Escopo** | Autoridade dos dados, store compartilhado, isolamento de ambientes, health real, backup/restore. |
+| **Arquivos/módulos potenciais** | Adaptadores de store, configuração de deploy, health, scripts de backup (futuros), runbooks. |
+| **Pré-condições** | D-11/D-18/D-20 aprovados; RPO/RTO declarados; topologia escolhida por medição. |
+| **Testes unitários** | Adaptador, retry, timeouts, erros tipados. |
+| **Testes de integração** | Multi-instância, failover, restauração, isolamento. |
+| **Regressão** | Nenhuma escrita local em serverless; health reflete corrupção. |
+| **Aceite** | AC-D1–AC-D6. |
+| **Rollback** | Voltar ao store anterior em modo somente leitura; LKG; janela de dual-read. |
+| **Riscos** | Perda na migração; custo; latência; dependência de fornecedor. |
+
+### Fase E — Homologação integrada
+
+| Campo | Definição |
+|---|---|
+| **Escopo** | Execução completa de regressão, injeção de falha, concorrência, segurança, restauração e carga em ambiente produtório isolado. |
+| **Arquivos/módulos potenciais** | Suíte de testes, scripts de verificação, evidências de configuração/artefato. |
+| **Pré-condições** | Fases A–D concluídas e aprovadas; artefato congelado (commit + hash). |
+| **Testes** | R-01–R-30; AC-A/B/C/D; matriz de ambiente; spoofing; corrupção; concorrência; restore. |
+| **Aceite** | AC-E1–AC-E6. |
+| **Rollback** | Plano de reversão de deploy + dados; ensaio obrigatório. |
+| **Riscos** | Falso positivo de homologação; diferença entre ambiente de teste e produção. |
+
+**Dependências:** A e C podem iniciar em paralelo; B depende do contrato de store (A) e da decisão de concorrência (D-13); D depende de A+B; E depende de A–D.
+
+---
+
+## 9. Catálogo de testes
+
+Todos em diretório temporário isolado; proibido tocar `./data` real.
+
+| ID | Teste | Achado | Fase |
+|---|---|---|---|
+| R-01 | Ausente + `UNPROVISIONED` → nenhuma conta criada, nenhuma escrita | 1,2 | A |
+| R-02 | Ausente + `PROVISIONED` → `MISSING`, 503, nenhuma escrita | 1,2 | A |
+| R-03 | Vazio/branco → `EMPTY`, 503, bytes preservados | 1 | A |
+| R-04 | JSON inválido → quarentena por cópia, hash do original idêntico | 1,7,26 | A |
+| R-05 | `readFileSync` lança → `UNREADABLE`, nenhuma escrita | 1,9 | A |
+| R-06 | Raiz objeto/string/número/`null` → sem `throw` não tratado, `INVALID_SCHEMA` | 10 | A |
+| R-07 | Elemento sem `email`, role inválida, e-mail duplicado → `INVALID_SCHEMA` | 11 | A |
+| R-08 | Válido sem as contas legadas → **não recriar** | 2 | A |
+| R-09 | Válido → startup não escreve (hash/mtime estáveis) | 2 | A |
+| R-10 | Falha de escrita → erro propagado/estado degradado, nunca sucesso silencioso | 4 | A |
+| R-11 | Escrita atômica: sem arquivo parcial; temp removido; verificação pós-escrita | 5 | A |
+| R-12 | Corrupção de auditoria → histórico preservado, novo segmento, erro explícito | 7,20 | B |
+| R-13 | Crítico sem auditoria → operação falha (5xx), sem sessão/estado parcial | 21 | B |
+| R-14 | N processos × M eventos → N×M registros, `seq` contígua, zero perda | 6 | B/D |
+| R-15 | Duplicata por `eventId` → não duplica; retry idempotente | 6,21 | B |
+| R-16 | Nenhuma senha conhecida autentica; reset conclui para usuário legítimo | 3,25 | A |
+| R-17 | `$2y$`/Argon2 não é re-hasheado; `requiresMigration` e reset | 22 | A |
+| R-18 | Hash inválido/truncado → nega login, audita, não corrompe | 22 | A |
+| R-19 | Matriz de env: `APP_ENV=production` → 503 em login/2FA, zero tokens | 12,13 | C |
+| R-20 | Spoofing de `Host`/`X-Forwarded-Host` com sinal positivo → não relaxa | 14 | C |
+| R-21 | `VERCEL_ENV=production` + `APP_ENV` ausente → auth local bloqueada + alerta | 13,17 | C |
+| R-22 | Retenção/rotação/paginação: limite de página, cursor, arquivamento | 20 | B |
+| R-23 | Multi-instância com store compartilhado: consistência após concorrência | 6,16 | D |
+| R-24 | Dupla leitura de perfis central/local: conflito → nega e audita | 1,3 | D |
+| R-25 | Suspensão/reativação: revogação de sessão e recuperação documentada | 25 | A |
+| R-26 | Break-glass: validade, dupla custódia, auditoria, rotação | 3 | C |
+| R-27 | Restore de backup: hash/contagem conferem; RPO/RTO medidos | 26 | D |
+| R-28 | Health: corrupção/indisponibilidade refletidas; nenhum indicador fixo | 27 | D |
+| R-29 | Isolamento: preview não acessa credenciais/dados de produção | 16,17 | D |
+| R-30 | Artefato: commit + build + hash reconciliados com o implantado | 17 | E |
+
+---
+
+## 10. Critérios de aceite
+
+### Fase A
+
+- **AC-A1** Nenhum caminho de erro de leitura resulta em escrita.
+- **AC-A2** Nenhuma conta é criada após `PROVISIONED`.
+- **AC-A3** Conta removida não reaparece em N boots consecutivos.
+- **AC-A4** Raiz inválida não derruba o módulo; estado degradado observável.
+- **AC-A5** Escrita atômica comprovada (sem arquivo parcial) e falha propagada.
+- **AC-A6** Nenhuma credencial fixa autentica; 100% dos usuários legítimos migrados por reset.
+- **AC-A7** Hash desconhecido não é re-hasheado.
+- **AC-A8** LKG restaura o último estado válido com hash conferido.
+
+### Fase B
+
+- **AC-B1** Zero reescrita de histórico em corrupção.
+- **AC-B2** 100% das operações críticas falham fechado sem auditoria durável.
+- **AC-B3** Concorrência multi-instância sem perda e com `seq` contígua.
+- **AC-B4** Duplicatas não geram eventos repetidos.
+- **AC-B5** Consulta paginada; nenhuma listagem integral.
+- **AC-B6** Rotação/arquivamento sem perda e com checksum.
+- **AC-B7** Alerta disparado em falha strict, lacuna e quebra de cadeia.
+- **AC-B8** Nenhuma chamada de auditoria sem política declarada.
+
+### Fase C
+
+- **AC-C1** Detecção monotônica comprovada por matriz de sinais.
+- **AC-C2** Cabeçalho não relaxa produção (spoofing).
+- **AC-C3** Login/2FA local 100% bloqueados em produtório; zero tokens.
+- **AC-C4** Configuração inconsistente bloqueia auth local e alerta.
+- **AC-C5** Rotas administrativas exigem JWT + perfil + role + 2FA.
+- **AC-C6** Health expõe motivo da classificação.
+
+### Fase D
+
+- **AC-D1** Nenhuma escrita durável em filesystem local de serverless.
+- **AC-D2** Store compartilhado com consistência comprovada.
+- **AC-D3** Isolamento entre ambientes verificado.
+- **AC-D4** Health reflete corrupção/indisponibilidade.
+- **AC-D5** Restore testado, com evidência de hash/tempo.
+- **AC-D6** RPO/RTO declarados e medidos.
+
+### Fase E
+
+- **AC-E1** 100% de R-01–R-30 verdes em ambiente isolado.
+- **AC-E2** Zero P0 aberto; P1 com aceite formal.
+- **AC-E3** Artefato reconciliado (commit + hash + configuração).
+- **AC-E4** Rollback ensaiado.
+- **AC-E5** Evidências arquivadas (request/response, logs, hashes).
+- **AC-E6** Nenhum segredo em evidência ou relatório.
+
+---
+
+## 11. Riscos de implementação parcial
+
+| ID | Correção parcial | Regressão |
+|---|---|---|
+| PF1 | Só bloquear escrita em JSON inválido | Vazio/ilegível continua destrutivo |
+| PF2 | Só remover o array fixo | Lógica “ausente ⇒ criar” permanece |
+| PF3 | Só adicionar `rename` | Lost update multi-instância e fallback destrutivo permanecem |
+| PF4 | Só adicionar lock local | Não serializa instâncias |
+| PF5 | Só migrar auditoria de formato | Usuários continuam destrutivos; linha parcial/rotação não resolvidas |
+| PF6 | Só validar schema mantendo `catch` genérico | Corrupção ainda vira `[]` |
+| PF7 | Só reforçar o frontend | Servidor continua autoridade contornável |
+| PF8 | Só remover senhas fixas | Lockout sem fluxo de migração |
+| PF9 | Só retornar 500 em falha de auditoria | Indisponibilidade por erro transitório sem outbox |
+| PF10 | Só definir `APP_ENV` | Cópia de configuração entre ambientes gera falso positivo/negativo |
+
+---
+
+## 12. Decisões pendentes consolidadas
+
+| ID | Pendência | Responsável (a designar) | Efeito de não decidir |
+|---|---|---|---|
+| D-02 | Autoridade e janela de migração do perfil | Patrocinador + Técnico | Dupla fonte de verdade |
+| D-03 | Quem aprova ativação e em que prazo | Patrocinador | Fila/bloqueio operacional |
+| D-05 | Custodiantes e periodicidade do break-glass | Segurança + Patrocinador | Acesso emergencial indefinido |
+| D-06 | Janela e comunicação da remoção de credenciais | Operações | Lockout de usuários |
+| D-08 | Custo de bcrypt / benchmark | Segurança | Parâmetro sem base |
+| D-11 | RPO/RTO | Patrocinador + Operações | Recuperação sem alvo |
+| D-13 | Mecanismo de serialização (após medição) | Técnico + Operações | Concorrência não resolvida |
+| D-14 | Lista completa de operações críticas | Segurança + Patrocinador | Auditoria incompleta |
+| D-15 | Prazos de retenção/arquivamento | Patrocinador (+Jurídico, se aplicável) | Crescimento/expurgo indevido |
+| D-17 | Execução da configuração de ambientes | Operações | Detecção incorreta |

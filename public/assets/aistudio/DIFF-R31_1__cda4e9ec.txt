@@ -1,0 +1,551 @@
+﻿diff --git a/src/lib/databaseService.ts b/src/lib/databaseService.ts
+index 5dc788a..46a890d 100644
+--- a/src/lib/databaseService.ts
++++ b/src/lib/databaseService.ts
+@@ -6238,13 +6238,8 @@ export const databaseService = {
+       criadoEm: new Date().toISOString()
+     };
+ 
+-    if (existingIndex >= 0) {
+-      list[existingIndex] = novoRegistro;
+-    } else {
+-      list.push(novoRegistro);
+-    }
+-
+-    safeStorage.setItem('st_repasses_institucionais_recebidos', JSON.stringify(list));
++    // CUST-001-094 (Patch A): a persist├¬ncia local de st_repasses_institucionais_recebidos
++    // foi movida para depois da confirma├º├úo remota da contrapartida (fim deste bloco).
+ 
+     // FLUXO CAN├öNICO HML-2026-COR-002: Contrapartida Financeira na Sede (Idempot├¬ncia Estrita)
+     const recRepasseId = `rec_repasse_${params.filialOrigemId}_${params.mesReferencia}`;
+@@ -6254,37 +6249,101 @@ export const databaseService = {
+     const formaPagamentoDestino: FormaPagamento = params.meio === 'CAIXA_FISICO' ? 'Dinheiro' : 'PIX';
+     const meioFinanceiroDestino: MeioFinanceiro = params.meio === 'CAIXA_FISICO' ? 'CAIXA_FISICO' : 'CONTA_BANCARIA';
+ 
+-    if (existingRecIdx >= 0) {
+-      const existingRec = receitas[existingRecIdx];
+-      const isCompativel =
+-        existingRec.filialId === 'SEDE' &&
+-        Math.abs(existingRec.valor - params.valor) < 0.001 &&
+-        existingRec.formaPagamento === formaPagamentoDestino;
++    // CUST-001-094 R2/R3: confirma├º├úo remota obrigat├│ria em todos os caminhos.
++    // Aus├¬ncia de confirma├º├úo remota (indisponibilidade, erro de consulta ou Supabase
++    // n├úo configurado) bloqueia qualquer avan├ºo local. Erro de consulta nunca ├® aus├¬ncia.
++    if (!isSupabaseConfigured) {
++      throw new Error(
++        `[Falha no SSOT] Confirma├º├úo remota do repasse ${recRepasseId} (compet├¬ncia ${params.mesReferencia}) indispon├¡vel: Supabase n├úo configurado. Nenhum estado local foi alterado.`
++      );
++    }
+ 
+-      if (!isCompativel) {
++    const persistirContrapartidaSede = async (receita: Receita): Promise<void> => {
++      const dbRow = mapReceitaToDB(receita);
++      const { error } = await supabase.from('receitas').upsert([dbRow]);
++      if (error) {
++        throw new Error(
++          `[Falha no SSOT] Contrapartida do repasse ${receita.id} (compet├¬ncia ${params.mesReferencia}) n├úo persistida na Sede: ${error.message || error.code || 'erro desconhecido'}. Nenhum estado local foi alterado.`
++        );
++      }
++    };
++
++    const consultarContrapartidaSede = async (id: string): Promise<Receita | null> => {
++      const { data, error } = await supabase
++        .from('receitas')
++        .select('*')
++        .eq('id', id)
++        .maybeSingle();
++      if (error) {
++        throw new Error(
++          `[Falha no SSOT] Falha ao consultar contrapartida ${id} no reposit├│rio remoto: ${error.message || error.code || 'erro desconhecido'}. Nenhum estado local foi alterado.`
++        );
++      }
++      return data ? mapReceitaFromDB(data) : null;
++    };
++
++    const contrapartidaCompativel = (receita: Receita): boolean =>
++      receita.filialId === 'SEDE' &&
++      Math.abs(Number(receita.valor) - Number(params.valor)) < 0.001 &&
++      receita.formaPagamento === formaPagamentoDestino;
++
++    // R3.1: consulta remota completa em TODOS os caminhos de registro preexistente.
++    // Compara├º├úo de compatibilidade sempre contra o registro remoto (independente do cache).
++    // Nunca usar select('id') como prova suficiente de compatibilidade. Erro de consulta
++    // bloqueia e nunca ├® interpretado como aus├¬ncia.
++    const remota = await consultarContrapartidaSede(recRepasseId);
++    const localExiste = existingRecIdx >= 0;
++
++    let cacheReceitaNova: Receita | null = null;
++    let cacheReceitaAtualizada: { idx: number; receita: Receita } | null = null;
++
++    if (remota) {
++      // Registro preexistente remoto: validar compatibilidade remota antes de qualquer corre├º├úo/upsert.
++      if (!contrapartidaCompativel(remota)) {
++        // P0 R3/R3.1: diverg├¬ncia financeira (remota) nunca ├® confirmada como recebimento.
+         this.addAuditoriaLog({
+           data: new Date().toISOString().split('T')[0],
+           hora: new Date().toTimeString().split(' ')[0],
+           usuario: params.usuarioNome,
+           role: (params.usuarioRole as any) || 'Tesoureiro Sede',
+           ip: '127.0.0.1 (WEB/PWA)',
+-          acao: `[ALERTA INCONSIST├èNCIA IDEMPOT├èNCIA] Tentativa de reconfirma├º├úo divergente no repasse de ${params.filialOrigemNome} (${params.mesReferencia}). Lan├ºamento ${recRepasseId} preservado sem altera├º├úo.`,
++          acao: `[BLOQUEIO DIVERG├èNCIA FINANCEIRA] Recebimento do repasse de ${params.filialOrigemNome} (${params.mesReferencia}) recusado: contrapartida ${recRepasseId} incompat├¡vel (valor/meio/filial, registro remoto). Registro preservado sem altera├º├úo.`,
+           filialId: 'SEDE'
+         });
+-      } else if (params.dataExecucao) {
+-        // Data can├┤nica expl├¡cita de execu├º├úo prevalece sobre a heur├¡stica de compet├¬ncia.
+-        if (existingRec.data !== params.dataExecucao) {
+-          existingRec.data = params.dataExecucao;
+-          safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++        throw new Error(
++          `[Conflito financeiro] Contrapartida ${recRepasseId} incompat├¡vel com o recebimento informado (valor/meio/filial divergentes no registro remoto). Recebimento n├úo confirmado; registro preservado sem altera├º├úo.`
++        );
++      }
++
++      const dataNecessaria = params.dataExecucao
++        ? params.dataExecucao
++        : (!String(remota.data || '').startsWith(params.mesReferencia) ? `${params.mesReferencia}-01` : null);
++
++      if (dataNecessaria && remota.data !== dataNecessaria) {
++        const corrigida: Receita = { ...remota, data: dataNecessaria };
++        await persistirContrapartidaSede(corrigida);
++        if (localExiste) {
++          cacheReceitaAtualizada = { idx: existingRecIdx, receita: corrigida };
++        } else {
++          // Hidrata cache local com a linha remota corrigida (sem sobrescrita desnecess├íria).
++          cacheReceitaNova = corrigida;
+         }
+       } else {
+-        // Assegura que a data pertence ├á compet├¬ncia de refer├¬ncia para o filtro SSOT da Sede
+-        if (!existingRec.data.startsWith(params.mesReferencia)) {
+-          existingRec.data = `${params.mesReferencia}-01`;
+-          safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++        // Compat├¡vel sem altera├º├úo necess├íria: sem upsert/select('id'); hidrata cache se ausente.
++        if (!localExiste) {
++          cacheReceitaNova = remota;
+         }
++        // Se local existe e remoto compat├¡vel sem corre├º├úo, n├úo h├í sobrescrita de cache necess├íria.
+       }
+     } else {
++      if (localExiste) {
++        // Caminho preexistente local, por├®m contrapartida ausente no remoto: n├úo ├® poss├¡vel
++        // confirmar compatibilidade remota -> bloquear (nunca tratar como aus├¬ncia cri├ível).
++        throw new Error(
++          `[Falha no SSOT] Contrapartida ${recRepasseId} ausente no reposit├│rio remoto (registro preexistente no cache local); recebimento n├úo pode ser confirmado. Nenhum estado local foi alterado.`
++        );
++      }
++      // Aus├¬ncia remota confirmada (sem registro local): criar contrapartida.
+       const dataExecucaoAtual = params.dataExecucao || new Date().toISOString().split('T')[0];
+       const novaReceitaSede: Receita = {
+         id: recRepasseId,
+@@ -6303,18 +6362,25 @@ export const databaseService = {
+         criadoPor: params.usuarioNome
+       };
+ 
+-      receitas.unshift(novaReceitaSede);
++      await persistirContrapartidaSede(novaReceitaSede);
++      cacheReceitaNova = novaReceitaSede;
++    }
++
++    // SSOT confirmado: somente agora o estado local avan├ºa.
++    if (cacheReceitaAtualizada) {
++      receitas[cacheReceitaAtualizada.idx] = cacheReceitaAtualizada.receita;
++      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++    } else if (cacheReceitaNova) {
++      receitas.unshift(cacheReceitaNova);
+       safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++    }
+ 
+-      if (isSupabaseConfigured) {
+-        try {
+-          const dbRow = mapReceitaToDB(novaReceitaSede);
+-          await supabase.from('receitas').upsert([dbRow]);
+-        } catch (err) {
+-          console.warn('Falha ao replicar contrapartida de repasse no Supabase:', err);
+-        }
+-      }
++    if (existingIndex >= 0) {
++      list[existingIndex] = novoRegistro;
++    } else {
++      list.push(novoRegistro);
+     }
++    safeStorage.setItem('st_repasses_institucionais_recebidos', JSON.stringify(list));
+ 
+     const valorFormatado = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(params.valor);
+ 
+@@ -7471,7 +7537,24 @@ export const databaseService = {
+       throw new Error(`J├í existe um Fechamento de Culto registrado para "${params.identificacaoCulto}" nesta data (${params.data}).`);
+     }
+ 
+-    // Upload do comprovante se anexado
++    // CUST-001-094 R3/R3.1 (P1): compet├¬ncia verificada antes de upload/persist├¬ncia/local.
++    // Autoridade efetiva: LOCAL (safeStorage/st_fechamentos_unidade via obterFechamentoVigente),
++    // N├âO classificada como SSOT remoto ÔÇö limita├º├úo conhecida/documentada. Mantido fail-closed
++    // (compet├¬ncia encerrada ou fonte de autoridade indispon├¡vel => bloqueio).
++    const competenciaCulto = String(params.data || '').slice(0, 7);
++    if (competenciaCulto.length < 7) {
++      throw new Error('[Fechamento de Culto] Data/compet├¬ncia inv├ílida: n├úo ├® poss├¡vel validar o fechamento.');
++    }
++    try {
++      verificarBloqueioFechamento(params.filialId, competenciaCulto, 'criarOuConferirFechamentoCulto');
++    } catch (err: any) {
++      if (err?.message?.includes('[SSOT Guard]')) throw err;
++      throw new Error(
++        `[Fechamento de Culto] Fonte de autoridade de compet├¬ncia indispon├¡vel: ${err?.message || 'erro desconhecido'}. Opera├º├úo bloqueada.`
++      );
++    }
++
++    // Upload do comprovante se anexado (ap├│s valida├º├úo de compet├¬ncia para evitar ├│rf├úo desnecess├írio)
+     let compUrl: string | undefined = undefined;
+     let compNome: string | undefined = undefined;
+     let compPath: string | undefined = undefined;
+@@ -7483,9 +7566,10 @@ export const databaseService = {
+       compPath = up.path;
+     }
+ 
+-    // Carregar receitas para verificar se h├í lan├ºamentos pr├®vios
++    // Carregar receitas para verificar se h├í lan├ºamentos pr├®vios.
++    // R3: cache ausente = [] (nunca dados demonstrativos).
+     const receitasRaw = safeStorage.getItem('st_receitas');
+-    const receitas: Receita[] = receitasRaw ? JSON.parse(receitasRaw) : [...initialReceitas];
++    const receitas: Receita[] = receitasRaw ? JSON.parse(receitasRaw) : [];
+     
+     // Verificar se foram informadas receitas existentes ou se existem na data/filial com mesma descri├º├úo
+     const receitasFilialData = receitas.filter(
+@@ -7575,18 +7659,46 @@ export const databaseService = {
+         receitasVinculadas.push(recPixId);
+       }
+ 
+-      safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++      // CUST-001-094 R2/R3 (res├¡duo B): persist├¬ncia remota obrigat├│ria para os lan├ºamentos
++      // financeiros gerados; sem confirma├º├úo, nenhum registro local ou fechamento avan├ºa.
++      try {
++        if (novasReceitasCriadas.length > 0) {
++          if (!isSupabaseConfigured) {
++            throw new Error(
++              `[Falha no SSOT] Receitas do fechamento de culto "${params.identificacaoCulto}" (${params.data}) n├úo podem ser persistidas: Supabase n├úo configurado. Nenhum fechamento foi registrado.`
++            );
++          }
++          const dbRows = novasReceitasCriadas.map(nr => mapReceitaToDB(nr));
++          const { error } = await supabase.from('receitas').upsert(dbRows);
++          if (error) {
++            throw new Error(
++              `[Falha no SSOT] Receitas do fechamento de culto "${params.identificacaoCulto}" (${params.data}) n├úo persistidas: ${error.message || error.code || 'erro desconhecido'}. Nenhum fechamento foi registrado.`
++            );
++          }
++        }
+ 
+-      // Replicar no Supabase se configurado
+-      if (isSupabaseConfigured && novasReceitasCriadas.length > 0) {
+-        for (const nr of novasReceitasCriadas) {
++        safeStorage.setItem('st_receitas', JSON.stringify(receitas));
++      } catch (err) {
++        // R3/R3.1: compensa├º├úo best-effort para evitar comprovante ├│rf├úo quando a persist├¬ncia falha ap├│s upload.
++        // O retorno { error } de storage.remove ├® verificado e a falha de compensa├º├úo ├® registrada
++        // explicitamente, sem mascarar a exce├º├úo original.
++        if (compPath && isSupabaseConfigured) {
+           try {
+-            const dbRow = mapReceitaToDB(nr);
+-            await supabase.from('receitas').upsert([dbRow]);
+-          } catch (err) {
+-            console.warn('Falha ao replicar receita de fechamento de culto no Supabase:', err);
++            const { error: removeError } = await supabase.storage.from('comprovantes').remove([compPath]);
++            if (removeError) {
++              console.error(
++                `[Compensa├º├úo de comprovante] Falha ao remover comprovante ├│rf├úo (${compPath}):`,
++                removeError.message || removeError
++              );
++            }
++          } catch (removeEx: any) {
++            console.error(
++              `[Compensa├º├úo de comprovante] Exce├º├úo ao remover comprovante ├│rf├úo (${compPath}):`,
++              removeEx?.message || removeEx
++            );
+           }
+         }
++        throw err;
+       }
+     }
+ 
+diff --git a/src/tests/fechamento_culto.test.ts b/src/tests/fechamento_culto.test.ts
+index 9cbe438..2f0c9b5 100644
+--- a/src/tests/fechamento_culto.test.ts
++++ b/src/tests/fechamento_culto.test.ts
+@@ -1,4 +1,58 @@
+-import { describe, it, expect, beforeEach } from 'vitest';
++import { describe, it, expect, beforeEach, vi } from 'vitest';
++
++/**
++ * CUST-001-094 R2 ÔÇö contrato de persist├¬ncia:
++ * o fechamento de culto que gera lan├ºamentos financeiros exige Supabase configurado
++ * e confirma├º├úo remota (SSOT-first). O teste passa a mockar o Supabase com sucesso
++ * para validar a l├│gica de neg├│cio; o cen├írio "Supabase n├úo configurado" ├® coberto
++ * em `cust001_094_fechamento_culto_fail_closed.test.ts`.
++ */
++vi.mock('../lib/supabase', () => {
++  const criarBuilder = (table: string) => {
++    const builder: any = {
++      select: () => builder,
++      eq: () => builder,
++      or: () => builder,
++      order: () => builder,
++      limit: () => builder,
++      maybeSingle: async () => ({ data: { id: 'ok' }, error: null }),
++      single: async () => ({ data: { id: 'ok' }, error: null }),
++      insert: async () => ({ data: null, error: null }),
++      update: () => builder,
++      delete: () => builder,
++      upsert: async (rows: any[]) => ({ data: rows, error: null }),
++      then: (onFulfilled?: any, onRejected?: any) =>
++        Promise.resolve({ data: [], error: null }).then(onFulfilled, onRejected),
++    };
++    return builder;
++  };
++
++  return {
++    isSupabaseConfigured: true,
++    isSupabasePreviewDisabled: false,
++    supabase: {
++      from: (table: string) => criarBuilder(table),
++      auth: {
++        getSession: async () => ({
++          data: { session: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } } },
++          error: null,
++        }),
++        getUser: async () => ({
++          data: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } },
++          error: null,
++        }),
++      },
++      rpc: async () => ({ data: null, error: null }),
++      storage: {
++        from: () => ({
++          upload: async () => ({ data: { path: 'comprovante.pdf' }, error: null }),
++          getPublicUrl: () => ({ data: { publicUrl: 'https://storage.example.com/comprovante.pdf' } }),
++        }),
++      },
++    },
++  };
++});
++
+ import { databaseService, safeStorage } from '../lib/databaseService';
+ import { FechamentoCulto, Receita } from '../types';
+ 
+diff --git a/src/tests/helpers/supabaseMockFactory.ts b/src/tests/helpers/supabaseMockFactory.ts
+index 65ead58..21ca3e7 100644
+--- a/src/tests/helpers/supabaseMockFactory.ts
++++ b/src/tests/helpers/supabaseMockFactory.ts
+@@ -73,6 +73,11 @@ export function moduloSupabaseMockCustodia() {
+   const criarBuilder = (table: string, op: 'select' | 'update', patch?: Record<string, any>) => {
+     const state: BuilderState = { table, op, patch, filtros: [] };
+ 
++    const resolverLinhas = (): any[] => {
++      const rows = state.op === 'update' ? aplicarUpdate(state) : linhasFiltradas(state);
++      return state.limitN !== undefined ? rows.slice(0, state.limitN) : rows;
++    };
++
+     const builder: any = {
+       select: () => builder,
+       eq(col: string, val: any) {
+@@ -85,10 +90,17 @@ export function moduloSupabaseMockCustodia() {
+         state.limitN = n;
+         return builder;
+       },
++      maybeSingle: async () => {
++        const rows = resolverLinhas();
++        return { data: rows[0] ?? null, error: null };
++      },
++      single: async () => {
++        const rows = resolverLinhas();
++        if (rows.length === 1) return { data: rows[0], error: null };
++        return { data: rows[0] ?? null, error: rows.length === 0 ? { message: 'No rows' } : null };
++      },
+       then(onFulfilled?: (v: { data: any[]; error: null }) => any, onRejected?: (e: any) => any) {
+-        const rows = state.op === 'update' ? aplicarUpdate(state) : linhasFiltradas(state);
+-        const limited = state.limitN !== undefined ? rows.slice(0, state.limitN) : rows;
+-        return Promise.resolve({ data: limited, error: null }).then(onFulfilled, onRejected);
++        return Promise.resolve({ data: resolverLinhas(), error: null }).then(onFulfilled, onRejected);
+       }
+     };
+ 
+diff --git a/src/tests/hml_2026_079_consolidacao_repasses_sede.test.ts b/src/tests/hml_2026_079_consolidacao_repasses_sede.test.ts
+index 843ef40..a3ff0e4 100644
+--- a/src/tests/hml_2026_079_consolidacao_repasses_sede.test.ts
++++ b/src/tests/hml_2026_079_consolidacao_repasses_sede.test.ts
+@@ -1,4 +1,86 @@
+-import { describe, it, expect, beforeEach } from 'vitest';
++import { describe, it, expect, beforeEach, vi } from 'vitest';
++
++/**
++ * CUST-001-094 R2 ÔÇö contrato de persist├¬ncia:
++ * `confirmarRecebimentoRepasseInstitucional` exige Supabase configurado e
++ * confirma├º├úo remota antes de qualquer avan├ºo local. O teste passa a mockar o
++ * Supabase com sucesso para validar a l├│gica de neg├│cio; cen├írios de falha e de
++ * Supabase indispon├¡vel s├úo cobertos em `cust001_094_b3_contrapartida_fail_closed.test.ts`.
++ */
++vi.mock('../lib/supabase', () => {
++  const tabelas: Record<string, any[]> = {};
++  const rowsDe = (t: string) => (tabelas[t] ||= []);
++  const criarBuilder = (table: string) => {
++    const state: any = { eq: {} as Record<string, any> };
++    const builder: any = {
++      select: () => builder,
++      eq: (col: string, val: any) => {
++        state.eq[col] = val;
++        return builder;
++      },
++      or: () => builder,
++      order: () => builder,
++      limit: () => builder,
++      maybeSingle: async () => {
++        let rows = [...rowsDe(table)];
++        for (const [c, v] of Object.entries(state.eq)) rows = rows.filter(r => r?.[c] === v);
++        return { data: rows[0] ?? null, error: null };
++      },
++      single: async () => {
++        let rows = [...rowsDe(table)];
++        for (const [c, v] of Object.entries(state.eq)) rows = rows.filter(r => r?.[c] === v);
++        return { data: rows[0] ?? null, error: null };
++      },
++      insert: async (rows: any[]) => {
++        rowsDe(table).push(...(rows || []));
++        return { data: null, error: null };
++      },
++      update: () => builder,
++      delete: () => builder,
++      upsert: async (rows: any[]) => {
++        const store = rowsDe(table);
++        for (const row of rows || []) {
++          const idx = row?.id !== undefined ? store.findIndex(r => r?.id === row.id) : -1;
++          if (idx >= 0) store[idx] = { ...store[idx], ...row };
++          else store.push({ ...row });
++        }
++        return { data: rows, error: null };
++      },
++      then: (onFulfilled?: any, onRejected?: any) => {
++        let rows = [...rowsDe(table)];
++        for (const [c, v] of Object.entries(state.eq)) rows = rows.filter(r => r?.[c] === v);
++        return Promise.resolve({ data: rows, error: null }).then(onFulfilled, onRejected);
++      },
++    };
++    return builder;
++  };
++
++  return {
++    isSupabaseConfigured: true,
++    isSupabasePreviewDisabled: false,
++    supabase: {
++      from: (table: string) => criarBuilder(table),
++      auth: {
++        getSession: async () => ({
++          data: { session: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } } },
++          error: null,
++        }),
++        getUser: async () => ({
++          data: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } },
++          error: null,
++        }),
++      },
++      rpc: async () => ({ data: null, error: null }),
++      storage: {
++        from: () => ({
++          upload: async () => ({ data: { path: 'comprovante.pdf' }, error: null }),
++          getPublicUrl: () => ({ data: { publicUrl: 'https://storage.example.com/comprovante.pdf' } }),
++        }),
++      },
++    },
++  };
++});
++
+ import { databaseService, safeStorage } from '../lib/databaseService';
+ import { calcularRepasseInstitucional } from '../lib/repasseEngine';
+ import { Receita, Despesa, Filial } from '../types';
+diff --git a/src/tests/hml_cred_054_remocao_bloqueio_autorizativo.test.ts b/src/tests/hml_cred_054_remocao_bloqueio_autorizativo.test.ts
+index 1b66e05..206f6e3 100644
+--- a/src/tests/hml_cred_054_remocao_bloqueio_autorizativo.test.ts
++++ b/src/tests/hml_cred_054_remocao_bloqueio_autorizativo.test.ts
+@@ -1,4 +1,85 @@
+ import { describe, it, expect, vi, beforeEach } from 'vitest';
++
++/**
++ * CUST-001-094 R2 ÔÇö contrato de persist├¬ncia:
++ * `confirmarRecebimentoRepasseInstitucional` exige Supabase configurado e confirma├º├úo
++ * remota. O teste mocka o Supabase com sucesso para que o fluxo real (quando n├úo
++ * espionado) permane├ºa v├ílido sob o novo contrato SSOT-first.
++ */
++vi.mock('../lib/supabase', () => {
++  const tabelas: Record<string, any[]> = {};
++  const rowsDe = (t: string) => (tabelas[t] ||= []);
++  const criarBuilder = (table: string) => {
++    const state: any = { eq: {} as Record<string, any> };
++    const builder: any = {
++      select: () => builder,
++      eq: (col: string, val: any) => {
++        state.eq[col] = val;
++        return builder;
++      },
++      or: () => builder,
++      order: () => builder,
++      limit: () => builder,
++      maybeSingle: async () => {
++        let rows = [...rowsDe(table)];
++        for (const [c, v] of Object.entries(state.eq)) rows = rows.filter(r => r?.[c] === v);
++        return { data: rows[0] ?? null, error: null };
++      },
++      single: async () => {
++        let rows = [...rowsDe(table)];
++        for (const [c, v] of Object.entries(state.eq)) rows = rows.filter(r => r?.[c] === v);
++        return { data: rows[0] ?? null, error: null };
++      },
++      insert: async (rows: any[]) => {
++        rowsDe(table).push(...(rows || []));
++        return { data: null, error: null };
++      },
++      update: () => builder,
++      delete: () => builder,
++      upsert: async (rows: any[]) => {
++        const store = rowsDe(table);
++        for (const row of rows || []) {
++          const idx = row?.id !== undefined ? store.findIndex(r => r?.id === row.id) : -1;
++          if (idx >= 0) store[idx] = { ...store[idx], ...row };
++          else store.push({ ...row });
++        }
++        return { data: rows, error: null };
++      },
++      then: (onFulfilled?: any, onRejected?: any) => {
++        let rows = [...rowsDe(table)];
++        for (const [c, v] of Object.entries(state.eq)) rows = rows.filter(r => r?.[c] === v);
++        return Promise.resolve({ data: rows, error: null }).then(onFulfilled, onRejected);
++      },
++    };
++    return builder;
++  };
++
++  return {
++    isSupabaseConfigured: true,
++    isSupabasePreviewDisabled: false,
++    supabase: {
++      from: (table: string) => criarBuilder(table),
++      auth: {
++        getSession: async () => ({
++          data: { session: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } } },
++          error: null,
++        }),
++        getUser: async () => ({
++          data: { user: { id: 'usr_teste', email: 'teste@adbras.org.br' } },
++          error: null,
++        }),
++      },
++      rpc: async () => ({ data: null, error: null }),
++      storage: {
++        from: () => ({
++          upload: async () => ({ data: { path: 'comprovante.pdf' }, error: null }),
++          getPublicUrl: () => ({ data: { publicUrl: 'https://storage.example.com/comprovante.pdf' } }),
++        }),
++      },
++    },
++  };
++});
++
+ import { databaseService, safeStorage } from '../lib/databaseService';
+ import { ExecutarRepassePendenteParams, SalvarExcecaoRepasseDTO } from '../types';
+ 

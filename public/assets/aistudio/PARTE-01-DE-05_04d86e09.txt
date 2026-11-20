@@ -1,0 +1,205 @@
+# CUST-001-094-R2-IMPLEMENTATION-SPEC
+
+**Título:** Especificação técnica final — integridade de usuários, autenticação, auditoria e persistência
+**Workspace:** `C:\Users\nelso\ERP-CUSTODIA-VALIDACAO`
+**Branch de referência:** `fix/custodia-m1-conservacao-fail-closed-2026-11`
+**HEAD de referência:** `f7e871ca1d9b7dd61d02b681623b79f2b248f138`
+**Base documental:** `CUST-001-094-R1-FORENSIC-VERIFICATION-002.md` (achados 1–27, S1, divergências D1–D12)
+**Natureza:** exclusivamente documental. Nenhuma implementação, teste, build, migration, alteração de dados, Git de escrita, Supabase ou Vercel.
+**Única escrita:** este arquivo.
+
+---
+
+## 0. Controle do documento
+
+### 0.1 Não-objetivos
+
+- Não reabrir a auditoria nem repetir a coleta de evidências.
+- Não escolher tecnologia de persistência sem demonstrar adequação à topologia e aos requisitos (Seção C.9).
+- Não definir prazos legais, valores de RPO/RTO, custodiantes de break-glass ou instâncias de aprovação — esses pontos ficam **PENDENTES** com responsável a designar.
+- Não autorizar implementação.
+
+### 0.2 Convenções de status
+
+| Status | Significado |
+|---|---|
+| **DEFINIDO (técnico)** | Decisão derivável das evidências e dos invariantes; pode ser implementada após aprovação formal. |
+| **PENDENTE (institucional)** | Exige decisão de negócio, segurança ou jurídico; a especificação fixa o formato da decisão e o efeito técnico. |
+| **PENDENTE (medição)** | Exige medição/teste em ambiente autorizado antes de escolher parâmetro ou tecnologia. |
+
+### 0.3 Invariantes (aplicáveis a todas as seções)
+
+| ID | Invariante |
+|---|---|
+| **I1** | Nenhuma escrita ocorre após falha de leitura, parsing ou validação. |
+| **I2** | “Arquivo ausente”, “vazio”, “ilegível” e “corrompido” são estados distintos; nenhum deles equivale a “lista vazia”. |
+| **I3** | A detecção de produção é monotônica: nenhum cabeçalho HTTP ou hostname pode **relaxar** um sinal positivo de produção. |
+| **I4** | Auditoria é append-only; o caminho de append nunca reescreve o histórico. |
+| **I5** | Operação crítica não conclui com sucesso sem auditoria durável (ou intenção durável em outbox transacional). |
+| **I6** | Credencial não é fixa em código, binário ou repositório. |
+| **I7** | Conta não é recriada implicitamente por ausência. |
+| **I8** | Esquema de hash desconhecido nunca é re-hasheado como se fosse senha em texto. |
+| **I9** | Health reflete o estado real dos stores; nenhum indicador é fixo. |
+| **I10** | Filesystem local não é store compartilhado nem durável entre instâncias/deploys. |
+
+### 0.4 Referências cruzadas
+
+- `A#` = achado da matriz forense (1–27, S1).
+- `D#` = divergência D1–D12.
+- `I#` = invariante deste documento.
+- `D-xx` = decisão da Seção 7.
+- `R-xx` = teste da Seção 9.
+- `AC-xx` = critério de aceite da Seção 10.
+
+---
+
+## 1. Seção A — Identidade e provisionamento
+
+### A.1 Fonte oficial de identidade
+
+| Aspecto | Definição |
+|---|---|
+| Autoridade de **autenticação** | **Supabase Auth** (DEFINIDO). Evidência: o fluxo canônico do cliente usa `signInWithPassword`; o servidor valida JWT via `auth.getUser`; o aceite de convite cria conta Auth. |
+| Autoridade de **perfil institucional** | Alvo: base central de perfis vinculada ao `auth.uid` (DEFINIDO como requisito; migração PENDENTE — D-02). |
+| `users.json` | **Espelho legado**. Não pode ser autoridade de autorização após a migração. Uso restrito a desenvolvimento/homologação single-instance e à transição. |
+| Autenticação local (`/api/auth/login`) | Legado **não-produção**. Alvo: desabilitada fora de dev/test explícito. |
+| Decisão de autorização | Sempre perfil central + `ativo`; nunca `users.json` como fonte final. |
+
+**Regra de transição:** durante a migração, o perfil central é autoritativo quando existir; `users.json` só complementa registros ainda não migrados, com marcação explícita de legado. Conflito entre fontes → **negar acesso** e registrar evento (fail-closed), nunca escolher silenciosamente.
+
+### A.2 Modelo de identidade
+
+Campos mínimos (perfil institucional):
+
+| Campo | Regra |
+|---|---|
+| `id` | Preferencialmente `auth.uid`; imutável; nunca reutilizado. |
+| `emailNormalized` | `trim().toLowerCase()`; única; obrigatória; sem aliases ambíguos. |
+| `role` | Enum fechado: `ADMIN`, `PASTOR`, `TESOUREIRO`, `DIRIGENTE_LOCAL`. Valor fora do enum → inválido. |
+| `filialId` | Referência válida; não vazio. |
+| `ativo` | Booleano; `false` bloqueia autenticação e operações. |
+| `mustChangePassword` | Booleano; quando `true`, nenhuma operação além da troca é permitida. |
+| `passwordHash` + `hashScheme` | Apenas legado; `hashScheme` obrigatório quando houver hash. |
+| `schemaVersion` | Inteiro; versão do documento. |
+| `version` | Inteiro monotônico por registro; usado em concorrência otimista. |
+| `createdAt` / `updatedAt` | ISO-8601 UTC. |
+| `disabledReason` / `offboardedAt` | Auditoria de estado (quando aplicável). |
+
+Normalização de e-mail em **um único ponto**; proibido `toLowerCase()` disperso (A11).
+
+### A.3 Ciclo de vida
+
+```
+UNPROVISIONED
+   └─(setup explícito)──────────────► PROVISIONED
+INVITED ──► RESERVED ──► AUTH_CREATED ──► PENDING_APPROVAL ──► ACTIVE
+                                                  │              │
+                                                  └──► REJECTED  ├──► SUSPENDED ──► ACTIVE
+                                                                 └──► OFFBOARDED ──► (reconvite)
+```
+
+Regras:
+
+1. **Convite**: token de uso único, expiração, e-mail/role/filial vinculados; reserva atômica no SSOT; reenvio invalida o anterior.
+2. **Aprovação**: obrigatória para ativação; contas criadas por convite nascem `ativo=false` (comportamento já existente, A25).
+3. **Ativação**: só após perfil persistido com sucesso; falha de persistência mantém `PENDING` e retorna erro (comportamento já existente no aceite de convite — manter).
+4. **Suspensão/Desativação**: revogar sessões/tokens no provedor, marcar `ativo=false`, auditar em modo strict; **sempre** com procedimento de reativação documentado.
+5. **Offboarding**: preferir tombstone a exclusão física; reingresso exige novo convite.
+6. **Recuperação**: nenhuma suspensão/remoção pode ocorrer sem caminho de recuperação definido (reset por convite, reativação por ADMIN, break-glass). Não presumir que bloqueio é irreversível.
+7. **Contas administrativas**: aprovação por dupla pessoa (PENDENTE institucional — D-03); nunca compartilhadas.
+
+### A.4 Contas administrativas e break-glass
+
+| Item | Definição |
+|---|---|
+| Autenticação privilegiada | Supabase Auth + segundo fator provido pelo provedor; login local privilegiado permanece bloqueado (503). |
+| Break-glass | Credencial selada **fora** do repositório; uso com dupla custódia, janela de validade, registro obrigatório e rotação após uso. |
+| Custodiantes, periodicidade e aprovação | **PENDENTE (institucional)** — D-05. |
+| Proibição | Nenhuma credencial de emergência em código, documento versionado, issue ou chat. |
+
+### A.5 Eliminação segura de credenciais fixas
+
+Sequência obrigatória (evita lockout):
+
+1. **Inventário** das contas com credencial conhecida (as 12 entradas do array legado; 8 potencialmente utilizáveis na rota local — D2).
+2. **Habilitar** fluxo de redefinição/convite antes de qualquer remoção.
+3. **Marcar** `mustChangePassword=true` (ou `ativo=false` + convite) e comunicar aos responsáveis.
+4. **Forçar** troca no primeiro acesso; sessões antigas invalidadas.
+5. **Remover** o literal de senha e o array fixo do código.
+6. **Verificar** que nenhuma senha conhecida autentica (teste negativo).
+7. **Rotacionar** qualquer segredo que possa ter sido exposto pelo versionamento (D10) — sem afirmar exposição prévia.
+8. **Rollback**: restaurar deploy + LKG; **nunca** reativar credencial fixa como rollback.
+
+### A.6 Prevenção de recriação automática
+
+1. **Marcador de provisionamento** independente de `users.json` (tabela de configuração, arquivo de metadados ou campo versionado em store separado).
+2. Estados: `UNPROVISIONED` (permite setup explícito) e `PROVISIONED` (proíbe qualquer semeadura).
+3. Após `PROVISIONED`, lista vazia é **estado válido** (“nenhum usuário”), não convite a recriar.
+4. Remoção é **autoritativa**; ausência de e-mail não é gatilho de criação (A2).
+5. O utilitário de cliente que recria identidades em `localStorage` (S1) deve deixar de criar usuários; no máximo, remover duplicatas sem introduzir registros.
+6. Setup inicial usa **um** administrador criado por procedimento explícito (token de uso único), não uma lista fixa de 12.
+
+### A.7 Compatibilidade e migração de hashes
+
+| Situação | Ação |
+|---|---|
+| `$2a$` / `$2b$` suportado pela biblioteca | Verificar normalmente; opcionalmente re-hashear **a senha em texto no login bem-sucedido** (nunca o hash). |
+| `$2y$` suportado para verificação | Verificar; após sucesso, re-hashear a senha; gravar `hashScheme`. |
+| Esquema desconhecido ou não suportado | **Não** re-hashear. Marcar `requiresMigration`, negar login e encaminhar para redefinição. |
+| Hash com formato inválido/truncado | Tratar como corrompido; negar e exigir redefinição; auditar. |
+| Custo do bcrypt | Manter até medição; aumento de custo é **PENDENTE (medição)** — D-08. |
+
+**Proibição explícita:** `hashSync` sobre valor que já é hash (D9).
+
+---
+
+## 2. Seção B — Integridade de usuários
+
+### B.1 Máquina de estados do store
+
+| Estado | Detecção | Escrita permitida | Autenticação local | Ação |
+|---|---|---|---|---|
+| `UNPROVISIONED` | ausente + marcador `UNPROVISIONED` | Somente setup explícito | 503 | Expor caminho de setup; nunca semear lista fixa |
+| `READY` | arquivo válido + schema válido | Sim, em mutação explícita | Normal | Operar; startup não escreve |
+| `MISSING` | ausente + marcador `PROVISIONED` | **Não** | 503 | Falha de integridade; alerta; runbook |
+| `EMPTY` | 0 bytes ou só whitespace | **Não** | 503 | Falha de integridade; preservar bytes |
+| `UNREADABLE` | `readFileSync` lança | **Não** | 503 | Falha; distinguir de ausente |
+| `INVALID_JSON` | `JSON.parse` lança | **Não** | 503 | Quarentena por cópia + alerta |
+| `INVALID_SCHEMA` | raiz/tipo/campo/duplicidade inválidos | **Não** | 503 | Falha; **sem `throw` não tratado** |
+
+**Correção D3:** `existsSync` está fora do `try` e, no runtime observado, retorna `false` (não lança) para ausência e tipos inválidos. A implementação **não pode** usar `existsSync` como discriminador de “ilegível”: usar abertura/leitura dentro de `try` e classificar o erro. `EACCES`/`EPERM` permanece **PENDENTE (medição)**.
+
+### B.2 Contrato de leitura
+
+```
+loadUsersStore() → 
+  | { state: "READY", users, version, schemaVersion }
+  | { state: "UNPROVISIONED" }
+  | { state: "INTEGRITY_FAILURE", reason: "MISSING"|"EMPTY"|"UNREADABLE"|"INVALID_JSON"|"INVALID_SCHEMA",
+      detail, quarantinePath? }
+```
+
+Proibições:
+
+- Retornar `[]` em qualquer estado de erro (I2).
+- Escrever durante `load` (I1).
+- Lançar exceção de dados para o nível de módulo (D12).
+
+### B.3 Validação de schema
+
+1. Raiz deve ser array de objetos.
+2. Cada objeto: `email` string não vazia; `role` no enum; `filialId` não vazio; `ativo` booleano; `password`/`passwordHash` string quando presente.
+3. Duplicidade por e-mail normalizado → inválido (não “corrigir silenciosamente”).
+4. `schemaVersion` ausente → tratar como legado e migrar **em memória**; gravar somente em mutação explícita e após validação.
+5. `schemaVersion` futuro/desconhecido → `INVALID_SCHEMA` (não destruir).
+6. Campos desconhecidos: preservar, não interpretar.
+7. Toda validação roda **antes** de qualquer `map`/acesso a propriedade que possa lançar (A10/A11).
+
+### B.4 Escrita atômica e tratamento de falha
+
+1. Serializar com `schemaVersion` e `version` incrementada.
+2. Escrever em arquivo temporário **no mesmo diretório**.
+3. `fsync` do arquivo (quando suportado).
+4. `rename` sobre o destino (substituição atômica quando o filesystem suporta).
+5. `fsync` do diretório (quando suportado; **não** portátil, especialmente Windows).
+6. Releitura de verificação (parse + schema + contagem/hash).

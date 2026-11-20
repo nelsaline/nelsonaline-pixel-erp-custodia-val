@@ -1,0 +1,260 @@
+7. Falha em qualquer etapa: manter original, remover temporário, retornar erro tipado, marcar `degraded`.
+8. **Windows:** tratar `EPERM`/`EBUSY` por retry limitado; lock de arquivo é **advisory** e não é garantia multi-instância (D1).
+9. **Nunca** ignorar o retorno de escrita (A4). O chamador decide: falhar a operação ou registrar estado degradado explícito.
+
+### B.5 Último estado válido (LKG)
+
+- Manter cópia `last-known-good` com checksum, atualizada **somente** após escrita validada.
+- Restauração é **ação explícita** de operador (ou política de startup aprovada), sempre auditada.
+- Proibido restaurar silenciosamente em caso de corrupção (mascararia incidente).
+- Quarentena: copiar bytes originais com hash e timestamp **antes** de qualquer intervenção; nunca truncar o original.
+
+### B.6 Backup, recuperação e RPO/RTO
+
+| Item | Definição |
+|---|---|
+| Backup | Cópia versionada + checksum + armazenamento separado do runtime; retenção conforme política. |
+| Teste de restauração | Obrigatório em homologação (AC-D5). |
+| RPO/RTO | **PENDENTE (institucional)** — D-11. A especificação exige que sejam declarados e medidos, não presume valores. |
+| Registro | Toda restauração gera evento de auditoria strict. |
+
+---
+
+## 3. Seção C — Auditoria
+
+### C.1 Modelo
+
+Abstração obrigatória: **fluxo append-only de eventos imutáveis**, independente de tecnologia. O caminho de append **não lê o histórico inteiro** nem reescreve o arquivo/documento (I4).
+
+### C.2 Concorrência entre processos e instâncias
+
+**Correção D1:** a serialização síncrona intra-processo não resolve concorrência. O requisito é ordem total **entre instâncias**.
+
+Mecanismos aceitáveis (a escolher após medição — D-13):
+
+- escritor único dedicado;
+- store transacional com sequência e constraint;
+- object storage com escrita condicional/segmentos imutáveis + sequenciador;
+- fila com chave de partição e consumidor único.
+
+**Descartados:** lock de arquivo local como garantia multi-instância; append concorrente sem sequência; RMW de documento inteiro.
+
+### C.3 Idempotência e ordenação
+
+| Requisito | Regra |
+|---|---|
+| `eventId` | UUID único; retries reutilizam o mesmo `eventId`. |
+| Deduplicação | Janela definida; evento duplicado não gera segundo registro. |
+| `seq` | Monotônica por fluxo (global ou por partição); lacunas são incidente. |
+| Tempo | `occurredAt` (origem) + `ingestedAt` (persistência); nunca usar tempo do cliente como ordem. |
+| Integridade | `prevHash`/`hash` encadeados; quebra = alerta de adulteração. |
+| Particionamento | Por `filialId` ou tenant, se necessário; ordem preservada por partição. |
+
+### C.4 Política strict × best-effort
+
+**Strict (fail-closed)** — mínimo obrigatório:
+
+- autenticação bem-sucedida (incluindo troca de senha/2FA);
+- tentativa privilegiada falha;
+- criação/alteração de role, ativação, suspensão, offboarding;
+- ciclo de convite (reserva, aceite, conflito, reconciliação);
+- operações de custódia e mutações financeiras;
+- alteração de configuração de auditoria;
+- uso de break-glass.
+
+Regra de ordem:
+
+1. Para autenticação: auditar **antes** de emitir sessão/token.
+2. Para mutação de estado: auditoria e mutação na **mesma transação** ou via **outbox transacional** com entrega garantida; sucesso só é retornado quando a intenção de auditoria está durável.
+3. Falha de auditoria strict → operação falha (5xx/erro), sem efeito colateral parcial.
+
+**Best-effort** — leituras sensíveis e telemetria:
+
+- falha não bloqueia a operação, mas **nunca** é descartada silenciosamente;
+- retry com buffer + métrica + alerta;
+- registro local de falha com `eventId` para reconciliação.
+
+**Governança de chamadas:** toda chamada de auditoria declara explicitamente `strict` ou `best-effort`; verificação em CI rejeita chamada sem declaração (A21/D8).
+
+### C.5 Retenção, rotação, arquivamento e paginação
+
+| Item | Regra |
+|---|---|
+| Segmentação | Por tamanho e/ou tempo; segmento ativo único por fluxo. |
+| Rotação | Atômica; segmento fechado é imutável. |
+| Arquivamento | Cópia fria com checksum e índice; nunca é o único exemplar. |
+| Expurgo | Somente por política aprovada; auditado; nunca por falha de leitura. |
+| Consulta | Paginação obrigatória por cursor (`seq`/timestamp); proibido devolver histórico integral. |
+| Retenção | **PENDENTE (institucional)** — D-15, incluindo eventual requisito legal não presumido. |
+
+### C.6 Corrupção
+
+1. Detectar por parse, checksum ou quebra de cadeia.
+2. Copiar bytes originais para quarentena com hash; **não** truncar, **não** sobrescrever.
+3. Isolar o segmento afetado; continuar em segmento novo.
+4. Leituras do intervalo afetado retornam **erro explícito**, nunca vazio.
+5. Reparo só por operador autorizado, com auditoria.
+6. Alerta imediato (A7).
+
+### C.7 Monitoramento
+
+Métricas mínimas: append sucesso/falha por classe, latência, lag de entrega, último `seq`, quebra de cadeia, tamanho de segmento, eventos em quarentena, falhas de outbox. Alertas para falha strict, lacuna de `seq` e corrupção. Integração com health (E.4).
+
+### C.8 Contrato de append
+
+```
+append(event, { policy: "strict" | "best-effort", idempotencyKey })
+  → { ok: true, seq, eventId }
+  | { ok: false, reason: "DUPLICATE" | "UNAVAILABLE" | "INTEGRITY" | "POLICY_DENIED" }
+```
+
+Proibições: ler histórico para anexar; reescrever segmento fechado; converter falha em sucesso.
+
+### C.9 Gate de tecnologia (não escolher agora)
+
+A escolha de formato/engine deve demonstrar, com medição autorizada:
+
+1. ordem total multi-instância;
+2. idempotência;
+3. append sem reescrita;
+4. durabilidade compatível com RPO;
+5. retenção/consulta paginada;
+6. custo operacional e de armazenamento;
+7. backup/restore;
+8. comportamento em serverless.
+
+**Nenhuma** das alternativas (JSON Lines, NDJSON, SQLite, banco gerenciado, object storage) é adotada por este documento (A18/A19).
+
+---
+
+## 4. Seção D — Segurança de ambiente
+
+### D.1 Detecção monotônica
+
+Regras, em ordem de avaliação:
+
+| # | Condição | Resultado |
+|---|---|---|
+| 1 | Hostname é domínio institucional (`adbraspb.com` ou subdomínio) | **PRODUÇÃO** (incondicional) |
+| 2 | `VERCEL_ENV` ∈ {production, prod} | **PRODUÇÃO** (incondicional) |
+| 3 | `APP_ENV`/`VITE_APP_ENV` ∈ {production, prod} | **PRODUÇÃO** |
+| 4 | `NODE_ENV` ∈ {production, prod} **e** `APP_ENV` não é explicitamente não-produção | **PRODUÇÃO** |
+| 5 | `APP_ENV` explicitamente não-produção **e** regras 1–2 falsas | **NÃO-PRODUÇÃO** |
+| 6 | Runtime de teste explícito (`NODE_ENV=test`, `VITEST`, data dir de teste) | **NÃO-PRODUÇÃO** |
+| 7 | Nenhum sinal | **PRODUÇÃO** (fail-closed) |
+
+**Correção D3/D1:** hostname derivado de cabeçalho **nunca** relaxa; só pode **agravar** (regra 1). `localhost`/`127.0.0.1` deixa de ser atalho para não-produção quando houver sinal positivo de plataforma.
+
+### D.2 Tratamento dos sinais
+
+| Sinal | Origem | Efeito |
+|---|---|---|
+| `APP_ENV` | configuração de deploy | Declaração explícita; obrigatória em produção |
+| `VITE_APP_ENV` | build do cliente | Sinal de cliente; **não** autoridade no servidor |
+| `VERCEL_ENV` | plataforma | Sinal de produção incondicional |
+| `NODE_ENV` | runtime | Positivo; pode ser sobreposto apenas por `APP_ENV` não-produção (regra 4/5) |
+| `Host` / `X-Forwarded-Host` | requisição | Apenas para detectar domínio institucional; **nunca** para relaxar |
+| `viteMode` / `viteProd` | frontend | Inertes no servidor (A15); documentar |
+
+### D.3 Sinais conflitantes
+
+- Produção vence; decisão registrada com código de motivo (sem segredos).
+- Nunca lançar exceção por conflito; nunca cair em mock.
+- Em `VERCEL_ENV=production` com `APP_ENV` ausente ou não-produção → **auth local desabilitada** e alerta de configuração (D-17).
+- Opção de recusar boot é **PENDENTE (institucional/plataforma)**; o padrão seguro é subir com auth local bloqueada e health `degraded`.
+
+### D.4 Cabeçalhos HTTP
+
+1. Proibido usar `Host`/`X-Forwarded-Host` para concluir “não-produção”.
+2. `trust proxy` só é aceitável com lista de proxies confiáveis; caso contrário, cabeçalhos são não confiáveis por definição.
+3. Teste obrigatório de spoofing (R-20).
+4. `X-Forwarded-For` não pode influenciar decisão de ambiente.
+
+### D.5 Bloqueio de autenticação local em produção
+
+- Middleware/guarda no **servidor** para `/api/auth/login`, `/api/auth/verify-2fa` e qualquer rota local de sessão/administração.
+- Resposta `503` com mensagem que não revele detalhes internos.
+- Nenhum token/sessão emitido; nenhum efeito colateral antes do bloqueio.
+- Frontend é defesa secundária, nunca autoridade.
+- Teste direto na API, sem UI (R-19).
+
+### D.6 Fluxos administrativos
+
+- Exigem JWT do provedor + perfil central `ativo` + role autorizada.
+- 2FA provido pelo provedor para ADMIN/PASTOR.
+- Negar por padrão; auditar strict; rate limit por identidade e IP.
+- Nenhuma rota administrativa aceita autenticação local fora de dev/test.
+
+### D.7 Asserção de configuração
+
+No startup, verificar:
+
+1. `APP_ENV` presente e coerente com o ambiente da plataforma.
+2. Se `VERCEL_ENV=production` e `APP_ENV≠production` → registrar erro de configuração e bloquear auth local.
+3. Registrar snapshot **sem segredos** (nomes de variáveis presentes/ausentes, não valores sensíveis).
+4. Health expõe `environmentReason` (código), nunca o valor bruto de segredos.
+
+---
+
+## 5. Seção E — Persistência e disponibilidade
+
+### E.1 Autoridade dos dados
+
+| Dado | Autoridade alvo | Legado |
+|---|---|---|
+| Credenciais | Supabase Auth | `users.json` (hash local) |
+| Perfil institucional | Base central vinculada a `auth.uid` | `users.json` |
+| Auditoria | Store append-only central | `auditoria_logs.json` |
+| Configuração | Variáveis de deploy | — |
+
+Migração de autoridade é **PENDENTE** (D-02), com dupla leitura e reconciliação.
+
+### E.2 Serverless
+
+1. Proibido depender de escrita durável em `process.cwd()` ou na camada do bundle.
+2. `/tmp` é efêmero e por instância; **não** é store.
+3. Se o store compartilhado não estiver disponível: subir `degraded`, auth local bloqueada, health `unhealthy` — nunca “funcionar” com estado local.
+4. Bootstrap não pode executar efeitos destrutivos no cold start (A1/A2).
+5. Configuração `VERCEL=1` continua impedindo criação de diretório; o código deve tratar a indisponibilidade explicitamente.
+
+### E.3 Isolamento entre ambientes
+
+- Projetos/schemas/buckets separados por ambiente.
+- Credenciais e chaves distintas; nenhuma chave de produção em preview.
+- `APP_ENV` explícito por ambiente; preview não herda produção por omissão.
+- Dados de produção não são copiados para preview; se necessário, subconjunto sintético.
+- Auditoria identifica ambiente e versão do build.
+
+### E.4 Health real
+
+`GET /api/health` deve reportar:
+
+| Campo | Regra |
+|---|---|
+| `status` | `ok` / `degraded` / `unhealthy` (não fixo) |
+| `usersStore` | estado + motivo (READY/MISSING/INVALID_JSON/…) |
+| `auditStore` | alcançável, último `seq`, lag, quebra de cadeia |
+| `environment` | classificação + código de motivo |
+| `version`/`build` | artifact hash/commit |
+| `lastWriteAt` | por store |
+
+Proibições: `supabase: "online"` fixo; `status: "online"` incondicional; ocultar corrupção (A27).
+
+### E.5 Backup e recuperação comprováveis
+
+1. Backup agendado, criptografado, com checksum e retenção definida.
+2. Restauração testada em homologação (AC-D5) com evidência (hash antes/depois, tempo).
+3. Restauração gera auditoria strict e não sobrescreve quarentena.
+4. RPO/RTO declarados, medidos e reportados (D-11).
+
+---
+
+## 6. Seção F — Contratos de erro e observabilidade
+
+| Código | Situação | HTTP | Efeito |
+|---|---|---|---|
+| `DATA_UNAVAILABLE` | store inacessível | 503 | Auth bloqueada; operação não executada |
+| `DATA_INTEGRITY` | corrupção/schema inválido | 503 | Fail-closed; quarentena; alerta |
+| `AUDIT_UNAVAILABLE` | auditoria strict indisponível | 503 | Operação não conclui |
+| `CONFIG_INVALID` | ambiente inconsistente | 503 (auth) / health degraded | Auth local bloqueada |
+| `CONFLICT` | concorrência otimista | 409 | Retry seguro com versão |

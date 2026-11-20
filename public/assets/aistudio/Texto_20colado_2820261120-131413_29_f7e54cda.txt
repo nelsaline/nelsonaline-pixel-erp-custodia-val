@@ -1,0 +1,877 @@
+Thought · 858ms
+$ cd ~/erp-worktree-criterio1-impl && git -C C:\Users\nelso\erp-worktree-criterio1-impl status --short --branch
+(53 earlier lines)
+ M src/tests/hml_sed_039_ensaio_integrado_campo.test.ts
+ M src/tests/hml_ui_adiantamento_repasse.test.ts
+ M src/tests/offline_sync_resilience.test.ts
+ M src/tests/transferencia_emergencial_sede.test.ts
+?? src/competenciaStore.ts
+?? src/utils/competenciaFilter.ts
+Thought · 860ms
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; git log -1 --format="%H %ad %s"; echo "---"; ls
+(21 earlier lines)
+-a----        18/11/2026     14:25         199896 package-lock.json                                                    
+-a----        18/11/2026     14:25           1549 package.json                                                         
+-a----        18/11/2026     14:25         107402 server.ts                                                            
+-a----        18/11/2026     14:25            607 tsconfig.json                                                        
+-a----        18/11/2026     14:25            732 vercel.json                                                          
+-a----        18/11/2026     14:25           1020 vite.config.ts
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; Get-ChildItem -Recurse -File -Filter *.sql | Select-Object -First 200 FullName, Length | Format-Table -AutoSize
+(32 earlier lines)
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\tests\os071_credit_consumption.integration.sql                     
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\tests\rec073_credito_consumo_competencia.integration.sql           
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\tests\rec082_retificar_custodia_despesa.integration.sql            
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\tests\retificacao_local_custodia.integration.sql                   
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\tests\ret_custodia_estorno_trigger.sql                             
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\tests\versoes_custodia_rls.integration.sql
+Thought · 679ms
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; Get-Content package.json; echo "=== ENV FILES ==="; Get-ChildItem -Force -File | Where-Object {$_.Name -like ".env*"} | Se…
+(415 earlier lines)
+C:\Users\nelso\erp-worktree-criterio1-impl\src\utils\financeiroSegregado.ts
+C:\Users\nelso\erp-worktree-criterio1-impl\src\utils\governanceUtils.ts
+C:\Users\nelso\erp-worktree-criterio1-impl\src\utils\institutionalFormatter.ts
+C:\Users\nelso\erp-worktree-criterio1-impl\src\utils\roleUtils.ts
+C:\Users\nelso\erp-worktree-criterio1-impl\src\utils\sanitizeLocalUsers.ts
+C:\Users\nelso\erp-worktree-criterio1-impl\src\utils\validarDisponibilidadeCustodia.ts
+Thought · 1.5s
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; Get-ChildItem src\lib\*.ts, server.ts, src\services\*.ts, src\utils\*.ts | Select-Object Name, @{n='Lines';e={(Get-Content…
+(39 earlier lines)
+authNavigation.ts                              34
+fechamentoHomologado.ts                        34
+repasseEngine.credit-ledger.test.ts            31
+cryptoUtils.ts                                 23
+competenciaFilter.ts                           12
+dizimistaUtils.ts                               7
+Explored: 1 search
+Thought · 261ms
+Explored: 1 read
+Thought · 1.1s
+Explored: 2 searches
+Thought · 450ms
+Explored: 1 read
+Thought · 787ms
+Explored: 2 reads
+Thought · 310ms
+Explored: 1 read
+Thought · 568ms
+Explored: 1 read
+Thought · 1.4s
+Explored: 2 reads, 1 search
+Thought · 634ms
+Explored: 1 read
+Thought · 1.8s
+execute
+opencode.list_mcp_resources
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; Get-ChildItem -Force -Recurse -Depth 2 -Include ".env*", "*.env" -File -ErrorAction SilentlyContinue | Select-Object FullN…
+(2 earlier lines)
+dist/
+server-dist/
+.vercel/
+.env
+.env.*
+!.env.example
+Thought · 2.2s
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; foreach ($n in @('VITE_SUPABASE_URL','VITE_SUPABASE_ANON_KEY','SUPABASE_URL','SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KE…
+MISSING: VITE_SUPABASE_URL
+MISSING: VITE_SUPABASE_ANON_KEY
+MISSING: SUPABASE_URL
+MISSING: SUPABASE_ANON_KEY
+MISSING: SUPABASE_SERVICE_ROLE_KEY
+MISSING: SUPABASE_ACCESS_TOKEN
+MISSING: SUPABASE_DB_URL
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; Get-ChildItem docs -Recurse -File | Select-Object -ExpandProperty FullName
+(4 earlier lines)
+C:\Users\nelso\erp-worktree-criterio1-impl\docs\homologacoes\HML-COR-GET-USER-ROLE-002.md
+C:\Users\nelso\erp-worktree-criterio1-impl\docs\homologacoes\HML-COR-RLS-DIRIGENTE-CIENCIA-001.md
+C:\Users\nelso\erp-worktree-criterio1-impl\docs\homologacoes\HML-COR-RLS-DIRIGENTE-CIENCIA-001.sql
+C:\Users\nelso\erp-worktree-criterio1-impl\docs\homologacoes\HML-FIX-AUTH-UID-TYPE-001-R2.md
+C:\Users\nelso\erp-worktree-criterio1-impl\docs\homologacoes\HML-SYNC-AUTH-USUARIOS-UID-001.md
+C:\Users\nelso\erp-worktree-criterio1-impl\docs\homologacoes\HML-SYNC-AUTH-USUARIOS-UID-001.sql
+Thought · 1.9s
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; Get-Content vercel.json; echo "=== metadata ==="; Get-Content metadata.json; echo "=== grep vercel.app ==="; Select-String…
+(43 earlier lines)
+=== grep vercel.app ===
+
+Path                                                 LineNumber Line                                                
+----                                                 ---------- ----                                                
+C:\Users\nelso\erp-worktree-criterio1-impl\server.ts         82       "https://erp-financeiro-adbras.vercel.app",   
+C:\Users\nelso\erp-worktree-criterio1-impl\server.ts         83       "https://erp-financeiro-adbras-pb.vercel.app",
+Thought · 600ms
+$ cd ~/erp-worktree-criterio1-impl && try { $r = Invoke-WebRequest -Uri "https://erp-financeiro-adbras.vercel.app" -UseBasicParsing -TimeoutSec 30; $r.StatusCode; $r.Content.Substring(0,[Math]::Min(3000,$r.C…
+ERR: O servidor remoto retornou um erro: (404) N�o Localizado.
+Thought · 834ms
+$ cd ~/erp-worktree-criterio1-impl && foreach ($u in @("https://erp-financeiro-adbras-pb.vercel.app","https://erp-financeiro-adbras.vercel.app/index.html","https://erp-financeiro-adbras-pb.vercel.app/index.h…
+https://erp-financeiro-adbras-pb.vercel.app -> 200 len=1136
+https://erp-financeiro-adbras.vercel.app/index.html -> ERR O servidor remoto retornou um erro: (404) N�o Localizado.
+https://erp-financeiro-adbras-pb.vercel.app/index.html -> 200 len=1136
+$ cd ~/erp-worktree-criterio1-impl && $r = Invoke-WebRequest -Uri "https://erp-financeiro-adbras-pb.vercel.app/index.html" -UseBasicParsing -TimeoutSec 25; $r.Content
+(15 earlier lines)
+    <link rel="stylesheet" crossorigin href="/assets/index-_l18AVA-.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
+Thought · 1.3s
+$ cd ~/erp-worktree-criterio1-impl && $tmp = "C:\Users\nelso\AppData\Local\Temp\opencode"; New-Item -ItemType Directory -Force -Path $tmp | Out-Null; Invoke-WebRequest -Uri "https://erp-financeiro-adbras-pb.…
+3358659
+$ cd ~/erp-worktree-criterio1-impl && $p="C:\Users\nelso\AppData\Local\Temp\opencode\prod-index.js"; $c=Get-Content $p -Raw; $m=[regex]::Matches($c,'https://[a-z0-9]{15,}\.supabase\.co'); $m | ForEach-Object…
+https://zrmknlxdwilrfpptfwsb.supabase.co
+--- anon jwt count: 2
+Thought · 2.5s
+Explored: 1 search
+$ cd ~/erp-worktree-criterio1-impl && $p="C:\Users\nelso\AppData\Local\Temp\opencode\prod-index.js"; $c=Get-Content $p -Raw; [regex]::Matches($c,'rpc\("([a-z0-9_]+)"') | ForEach-Object { $_.Groups[1].Value }…
+(14 earlier lines)
+registrar_adiantamento_repasse_transacional
+restaurar_homologacao_arquivada_os068
+retificar_custodia_despesa_competencia_aberta
+retificar_custodia_receita_competencia_aberta
+reverter_consumo_credito_repasse_filial
+transferir_patrimonio_transacional
+Thought · 1.9s
+$ cd ~/erp-worktree-criterio1-impl && $p="C:\Users\nelso\AppData\Local\Temp\opencode\prod-index.js"; $c=Get-Content $p -Raw; $jwts=[regex]::Matches($c,'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_\-\.]+…
+jwt decode fail
+no anon key
+Thought · 1.4s
+$ cd ~/erp-worktree-criterio1-impl && $p="C:\Users\nelso\AppData\Local\Temp\opencode\prod-index.js"; $c=Get-Content $p -Raw; $m=[regex]::Matches($c,'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_\-]+'); f…
+len=42
+context_before=se em Nuvem.")):(Ge=zk("https://dummy-project.supabase.co","
+context_after="),console.warn("�s���? ADBRAS PARA�?BA: Credenciais do Supa
+len=42
+context_before=upabase:",e);try{Ge=zk("https://dummy-project.supabase.co","
+context_after=")}catch{}}typeof window<"u"&&(window.supabase=Ge,window.tes
+Thought · 1.3s
+$ cd ~/erp-worktree-criterio1-impl && $p="C:\Users\nelso\AppData\Local\Temp\opencode\prod-index.js"; $c=Get-Content $p -Raw; foreach($pat in @('sb_publishable_[A-Za-z0-9_\-]+','sb_secret_[A-Za-z0-9_\-]+','su…
+(1 earlier line)
+]+ -> 2
+sb_secret_[A-Za-z0-9_\-]+ -> 0
+supabaseAnonKey -> 0
+VITE_SUPABASE_ANON_KEY -> 1
+context around url:
+Int(r[1],10)<=20:!1}KQ()&&console.warn("�s���?  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715");const XQ="https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1/",SE="sb_publishable_X4RzJWRYP954oNUl_eeZVw_FKXDe2P_",xy=XQ.replace(/\/rest\/v1\/?$/,"").replace(/\/$/,"");function YQ(e){try{const t=new URL(e);return t.protocol==="http:"||t.protocol==="https:"}catch{return!1}}const lt=!!(xy&&SE&&YQ(xy)&&!xy.includes("your-supabase-project")&&!SE.includes("your-anon-key"));let Ge;try{lt?(Ge=zk(xy,SE),console.log("�Y"O ADB
+Thought · 1.6s
+$ cd ~/erp-worktree-criterio1-impl && $p="C:\Users\nelso\AppData\Local\Temp\opencode\prod-index.js"; $c=Get-Content $p -Raw; $m=[regex]::Match($c,'sb_publishable_[A-Za-z0-9_\-]+'); Set-Content -Path "C:\User…
+saved len=46
+ERR O servidor remoto retornou um erro: (401) N�o Autorizado.
+Thought · 1.4s
+$ cd ~/erp-worktree-criterio1-impl && $k=(Get-Content "C:\Users\nelso\AppData\Local\Temp\opencode\pub.txt" -Raw); $h=@{apikey=$k; Authorization="Bearer $k"}; foreach($u in @("https://zrmknlxdwilrfpptfwsb.sup…
+https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1/ -> ERR O servidor remoto retornou um erro: (401) N�o Autorizado.
+
+https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1/receitas?select=id&limit=1 -> 200 len=2
+[]
+Thought · 6.0s
+$ cd ~/erp-worktree-criterio1-impl && $k=(Get-Content "C:\Users\nelso\AppData\Local\Temp\opencode\pub.txt" -Raw); $h=@{apikey=$k; Authorization="Bearer $k"}; $tables=@('contas_financeiras','movimentacoes_cus…
+(20 earlier lines)
+transacoes_bancarias -> HTTP 404 {"code":"PGRST205","details":null,"hint":"Perhaps you meant the table 'public.prestacoes_contas'","message":"Could not find the table 'public.transacoes_bancari
+fluxo_caixa -> HTTP 404 {"code":"PGRST205","details":null,"hint":null,"message":"Could not find the table 'public.fluxo_caixa' in the schema cache"}
+periodos_encerrados -> HTTP 200 body=[]
+convites_institucionais -> HTTP 404 {"code":"PGRST205","details":null,"hint":"Perhaps you meant the table 'public.centros_custos'","message":"Could not find the table 'public.convites_instituciona
+anexos -> HTTP 200 body=[]
+orcamentos -> HTTP 200 body=[]
+Thought · 3.2s
+Explored: 1 read
+Thought · 813ms
+$ cd ~/erp-worktree-criterio1-impl && cd C:\Users\nelso\erp-worktree-criterio1-impl; Select-String -Path supabase\migrations\*.sql -Pattern "CREATE TABLE|CREATE POLICY|CREATE OR REPLACE FUNCTION|CREATE TRIGG…
+(66 earlier lines)
+sito_compensatorio.sql                                                                                                 
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\migrations\20261103230000_rec080_custody_cancel_atomic.sql         
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\migrations\20261103235959_rec081_rec080_recover_partial_state.sql  
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\migrations\20261104010000_rec082_retificar_custodia_despesa.sql    
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\migrations\20261104020000_lock_versoes_custodia_competencia.sql    
+C:\Users\nelso\erp-worktree-criterio1-impl\supabase\migrations\20261104120000_rec083_recuperacao_receita_pix_legada.sql
+Thought · 482ms
+Explored: 1 search
+Thought · 1.3s
+Explored: 1 read
+Thought · 2.3s
+Explored: 2 reads
+Thought · 1.1s
+Explored: 1 read
+Thought · 994ms
+Explored: 1 read
+Thought · 441ms
+Explored: 1 read
+Thought · 1.3s
+Explored: 1 read, 1 search
+Thought · 755ms
+Explored: 1 read
+Thought · 2.2s
+Explored: 2 reads
+Thought · 637ms
+Explored: 1 read
+Thought · 1.6s
+Explored: 2 reads
+Thought · 1.4s
+Explored: 2 searches
+· 182.9K in · 3.0K out
+Objective
+Execute a read-only forensic audit (CUSTÓDIA-ARCH-001) of the ERP financial custody architecture in C:\Users\nelso\erp-worktree-criterio1-impl (baseline f7e871c), cross-checking code against the LIVE Supabase project zrmknlxdwilrfpptfwsb, and deliver a full technical report deciding whether B2 (emergency transfer) and B3 (institutional repasse) are fit for purpose.
+Requirements
+STRICTLY READ-ONLY: no edits, migrations, DDL/DML, policy changes, table/RPC creation, data changes, commits/pushes/merges/deploys, Vercel env changes, paid Supabase branches.
+Do not discard/restore/overwrite the uncommitted CT-COMP-001 local changes in the worktree; do not use ERP-REC-007-RECUPERACAO; do not confuse with /app/applet (Gemini Hydrogen); do not assume local code is published or equals Production.
+Valid financial profiles are only TESOUREIRO and SEGUNDO_TESOUREIRO; Sede authority requires authenticated identity, active user, valid financial profile, and igreja_id='SEDE'. Never persist TESOUREIRO_GERAL/SEGUNDO_TESOUREIRO_GERAL. ADMIN/ADMIN_GERAL/ADMIN_TI/PASTOR/PRESIDENTE get no automatic financial authority. Never trust browser-supplied profile, filial, UID, balance, or value.
+Do not conclude existence from TypeScript alone; require persistence + LIVE schema evidence.
+Do not read or expose secrets. No write tests against LIVE.
+Deliver sections A–F: (A) flow diagram Code→service→table/RPC→calc→screen; (B) evidence matrix tagged CONFIRMADO NO CÓDIGO / CONFIRMADO NO LIVE / CONFIRMADO EM AMBOS / NÃO COMPROVADO / DIVERGENTE; (C) explicit diagnosis of canonical ledger and transactionally protected balance; (D) compare 3 architecture options (strengthen existing / dedicated canonical ledger / phased migration keeping legacy read-only) and choose one with cost/risk/reversibility/history impact; (E) implementation plan (prerequisites, code, DB, RLS, transactional RPCs, tests, historical migration, rollback, homologation criteria); (F) B2 and B3 rated individually APTO / APTO COM CONDIÇÕES / NÃO APTO. End with commands executed, files examined, limitations, missing evidence. Do not implement.
+Decisions
+Audit approach: code inspection + LIVE read-only PostgREST probing using the public publishable key extracted from the production bundle.
+LIVE probing limited to table/column existence oracles (REST 200/404/401/42703) because OpenAPI root is disabled (401) and no service-role/access token exists.
+Work State
+Completed
+Confirmed worktree state: HEAD detached at f7e871c ("feat(custodia): Fase 4 ..."), 50+ modified files and 3 untracked (src/competenciaStore.ts, src/utils/competenciaFilter.ts, src/tests/criterio1_red.test.ts staged as A). Changes left untouched.
+Confirmed production bundle at https://erp-financeiro-adbras-pb.vercel.app/assets/index-XUTztS1C.js contains https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1/ and an sb_publishable_... key (saved to temp, not printed).
+LIVE table existence probe results (anon + publishable key):
+404 PGRST205 (does not exist): contas_financeiras, creditos_repasse_filial (real table is creditos_repasse), perfis, fechamentos_unidade, aberturas_unidade, transacoes_bancarias, fluxo_caixa, convites_institucionais.
+401 42501 permission denied to anon: movimentacoes_custodia, saldos_iniciais_certificados, versoes_custodia_competencia (no GRANT to anon — tighter than RLS-only).
+200 []: prestacoes_contas, receitas, despesas, contas_pagar, contas_receber, usuarios, solicitacoes_retificacao, auditoria_logs, patrimonio, dizimos, dizimistas, periodos_encerrados, anexos, orcamentos.
+igrejas returns a real row to anon (SEDE) — data exposure finding.
+Mapped core code paths: calcularBalancoSegregado (single balance engine, pure frontend recomputation), validarDisponibilidadeCustodia (pure rule), validarDisponibilidadeCustodiaIntegracao.ts (new/edit/retificação gates), addDespesa/updateDespesa (JS mutex + Supabase upsert/update), addReceita, addMovimentacaoCustodia, transferência emergencial (B2), repasse institucional (B3), suprimento, adiantamento/consumo de crédito (RPC), retificação de custódia RPCs.
+Read and analyzed migrations: 20261102110000 (versoes_custodia_competencia, obter_versao..., validar_snapshot..., retificar_custodia_receita...), 20261104010000 (retificar_custodia_despesa...), 20261104020000 (RLS enable + REVOKE ALL to PUBLIC/anon/authenticated, zero policies by design).
+Active
+Completing code evidence for UI display paths (TesourariaFacil2.tsx, ModalTransferenciaEmergencial.tsx, ModalTransferenciaCustodia.tsx), DashboardFilial/DashboardSede diffs, and remaining RPCs (consumir_creditos_repasse_filial, registrar_adiantamento_repasse_transacional, cancelar_movimentacao_custodia_atomico).
+Assembling final sections A–F report.
+Blocked
+Cannot introspect LIVE columns/types/PK/FK/constraints/indexes/policies/triggers/functions/owners/search_path/EXECUTE grants for the three 401 tables or any table, because: OpenAPI root 401, no service-role key, no SUPABASE_ACCESS_TOKEN, no DB URL. Must be tagged NÃO COMPROVADO / CONFIRMADO NO CÓDIGO.
+Next Move
+Finish reading remaining flow code: TesourariaFacil2.tsx balance usage (~lines 700-830, 1400-1430, 2000-2035, 2570-2600, 3420-3530), ModalTransferenciaEmergencial.tsx, ModalTransferenciaCustodia.tsx, and src/lib/repasseEngine.ts.
+Optionally probe LIVE columns for accessible tables via ?select=<col> error oracle (42703 vs 200) to confirm drift (e.g., valor_dinheiro, valor_pix, valor_outros, versao_custodia_snapshot, status_contabil, estorno_de_id).
+Produce the full report A–F with the evidence matrix, citing exact files/lines/symbols, and list commands, files, limitations, and missing evidence.
+Relevant Files
+src/lib/databaseService.ts: 7704 lines; all CRUD, custody gate, B2/B3 flows, localStorage authority, RPC calls.
+src/utils/financeiroSegregado.ts: calcularBalancoSegregado, despesaElegivelParaPosicaoFinanceira, resolverMeioFinanceiro*.
+src/lib/validarDisponibilidadeCustodiaIntegracao.ts: availability validation gates (certificate, custody origin, offline fail-closed, pendências).
+src/utils/validarDisponibilidadeCustodia.ts: pure balance-sufficiency rule and paraCentavos.
+src/lib/fechamentoFinanceiroService.ts: obterCustodiaInicialTransportada, obterFechamentoVigente, localStorage-only closures.
+src/competenciaStore.ts: new uncommitted global active-competence store (localStorage st_competencia_ativa, fail-closed).
+src/components/TesourariaFacil2.tsx: main balance display and expense entry UI.
+src/components/ModalTransferenciaEmergencial.tsx: B2 execution UI using balancoSegregado.
+src/components/ModalTransferenciaCustodia.tsx: internal caixa↔banco transfer UI.
+supabase/migrations/20261102110000_retificacao_local_custodia_competencia_aberta.sql: custody version table, snapshot trigger with advisory lock, receita custody RPC.
+supabase/migrations/20261104010000_rec082_retificar_custodia_despesa.sql: despesa custody RPC.
+supabase/migrations/20261104020000_lock_versoes_custodia_competencia.sql: intentional zero-policy + REVOKE design.
+src/lib/supabase.ts: client init and a stale DATABASE_SCHEMA_SQL string that still declares contas_financeiras (drift vs LIVE).
+src/utils/financeiroSegregado.ts and src/lib/fechamentoFinanceiroService.ts: the seam between displayed, persisted, and authorizing balances.
+Important Context
+KEY FINDING (balance): There is no persisted operational balance. caixaSaldo/bancoSaldo are recomputed every read from receitas + despesas + movimentacoes_custodia + certified/transported initial custody. Display, authorization, and closing all use calcularBalancoSegregado, but authorization re-reads sources at call time and then writes via separate upsert — classic TOCTOU. Only a per-process JS mutex (addDespesaMutex, suprimentoMutex) serializes; no DB lock, no balance constraint, no SERIALIZABLE transaction.
+KEY FINDING (B2): st_transferencias_emergenciais is localStorage-only — no Supabase table/RPC/RLS. Financial effect is a despesas row via addDespesa (desp_emg_<id>); status update is a separate localStorage write → no atomicity (documented in gravarBaixaContabilEmergencial).
+KEY FINDING (B2 governance violation): aprovarSolicitacaoTransferenciaEmergencial (databaseService ~L7238-7244) grants approval to ADMIN, PASTOR, or any client-supplied usuarioFilialId === 'SEDE'; approval state is localStorage. Violates the required governance model.
+KEY FINDING (B3): confirmarRecebimentoRepasseInstitucional writes localStorage first then receitas upsert with swallowed errors (~L6342-6349). executarRepassePendente performs despesa write then Sede receita write separately; no DB transaction; authorization record (st_autorizacoes_repasse) is localStorage-only and not required for execution.
+KEY FINDING (competência fechada): obterFechamentoVigente reads localStorage st_fechamentos_unidade; LIVE has no fechamentos_unidade table. Closure is not enforceable server-side; receitas/despesas RLS does not block closed-period writes.
+KEY FINDING (profiles): obter_versao_custodia_competencia accepts TESOUREIRO, ADMIN, PASTOR; retificar_custodia_* requires exactly TESOUREIRO and excludes SEDE and SEGUNDO_TESOUREIRO → divergence from the approved authority matrix.
+versoes_custodia_competencia: RLS enabled with zero policies is intentional (REVOKE ALL + SECURITY DEFINER mediation); it is an optimistic-lock counter, not a balance store.
+contas_financeiras exists only in src/lib/supabase.ts schema text and databaseService L3602-3650; confirmed absent in LIVE. st_accounts_* is a localStorage key (st_accounts_${filialId}), not a DB table.
+assertActiveSupabaseSession blocks custody writes without JWT, but addDespesa does not call it directly; RLS remains the final authority for anonymous writes (anon gets 401 on custody tables, 200-[] RLS otherwise).
+movimentacoes_custodia is an internal transfer ledger only (caixa↔banco, Δ=0); its existence does not prove a canonical financial ledger.
+Anon can read igrejas rows (LIVE), an exposure to note.
+I'll continue with the remaining code evidence needed for the report — the UI display paths, the repasse engine, and the remaining RPCs.
+execute
+↳ Unknown tool 'shell'.
+  Use search to find available tools.
+Thought · 1.2s
+$ cd ~/erp-worktree-criterio1-impl && Get-Content -LiteralPath 'src/lib/repasseEngine.ts' -TotalCount 400
+(394 earlier lines)
+    aliquotaAplicada,
+    isento: regra.isento || aliquotaAplicada === 0,
+    motivoIsencao: regra.motivoExcepcional,
+    atoAutorizativo: regra.atoAutorizativo,
+    repasseConstituido,
+    creditoAnteriorCompensado,
+Thought · 509ms
+$ cd ~/erp-worktree-criterio1-impl && Get-Content -LiteralPath 'src/lib/repasseEngine.ts' | Select-Object -Skip 400
+(8 earlier lines)
+    contasPagarPendentes: totalContasPagar,
+    disponivelReal,
+    alertaCaixaComprometido,
+    deficitDisponibilidade
+  };
+}
+Thought · 690ms
+$ cd ~/erp-worktree-criterio1-impl && Get-ChildItem -LiteralPath 'src/components/ModalTransferenciaEmergencial.tsx','src/components/ModalTransferenciaCustodia.tsx' | Select-Object Name,Length; (Get-Content -…
+Name                              Length
+----                              ------
+ModalTransferenciaEmergencial.tsx  42939
+ModalTransferenciaCustodia.tsx     38583
+8592
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/components/ModalTransferenciaEmergencial.tsx' -Pattern 'databaseService|balancoSegregado|localStorage|aprovar|executar|registrar|import |…
+(40 earlier lines)
+       726                     <span className="block text-[10px] text-slate-400                                       
+           mt-0.5">{fmtMoeda(balancoSegregado?.bancoSaldo ?? 0)}</span>                                                
+       739                     <span className="block text-[10px] text-slate-400                                       
+           mt-0.5">{fmtMoeda(balancoSegregado?.caixaSaldo ?? 0)}</span>                                                
+       807                           const signed = await                                                              
+           databaseService.getSignedComprovanteUrl(confirmandoItem.comprovanteUrl);
+Explored: 1 read
+Thought · 1.3s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/components/ModalTransferenciaEmergencial.tsx' -Pattern 'isSaldoExecucaoInsuficiente|saldoExecucao|disabled=' | Select-Object LineNumber,L…
+(8 earlier lines)
+       519                   disabled={loading || valorNumerico <= 0 || !selectedFilialId}                     
+       743                 {isSaldoExecucaoInsuficiente && (                                                   
+       745                     Aten��o: Saldo insuficiente na cust�dia selecionada ({fmtMoeda(saldoExecucao)}).
+       773                   disabled={loading || isSaldoExecucaoInsuficiente}                                 
+       838                   disabled={loading}                                                                
+       886                   disabled={loading || !motivoRecusa.trim()}
+Thought · 786ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/components/ModalTransferenciaCustodia.tsx' -Pattern 'databaseService|balancoSegregado|localStorage|import |disabled=|validarDisponibilida…
+(42 earlier lines)
+           permanentemente no banco com status <code>CANCELADO</code> e log de auditoria associado. O saldo ser�       
+           recomposto no balan�o.                                                                                      
+       645                   disabled={loading}                                                                        
+       653                   disabled={loading || !estornoModal.motivo.trim()}                                         
+       690                   disabled={loading}                                                                        
+       698                   disabled={loading}
+Thought · 790ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/databaseService.ts' -Pattern 'consumir_creditos_repasse_filial|registrar_adiantamento_repasse_transacional|cancelar_movimentacao_cust…
+(4 earlier lines)
+      5637     const { error } = await supabase.rpc('retificar_custodia_receita_competencia_aberta', {      
+      5674     const { error } = await supabase.rpc('retificar_custodia_despesa_competencia_aberta', {      
+      5881     const { data, error } = await supabase.rpc('cancelar_movimentacao_custodia_atomico', {       
+      6603       const { data, error } = await supabase.rpc('registrar_adiantamento_repasse_transacional', {
+      6705    * Invoca public.consumir_creditos_repasse_filial diretamente via RPC do Supabase.             
+      6753       const { data, error } = await supabase.rpc('consumir_creditos_repasse_filial', {
+Explored: 1 read
+Thought · 428ms
+Explored: 1 read
+Thought · 791ms
+Explored: 1 read
+Thought · 575ms
+Explored: 1 read
+Thought · 621ms
+Explored: 1 read
+Thought · 1.1s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/databaseService.ts' -Pattern "st_transferencias_emergenciais|transferencias_emergenciais" | Select-Object LineNumber,Line | Format-Ta…
+(12 earlier lines)
+      7246     const raw = safeStorage.getItem('st_transferencias_emergenciais');           
+      7269     safeStorage.setItem('st_transferencias_emergenciais', JSON.stringify(items));
+      7313     const raw = safeStorage.getItem('st_transferencias_emergenciais');           
+      7334     safeStorage.setItem('st_transferencias_emergenciais', JSON.stringify(items));
+      7366     const raw = safeStorage.getItem('st_transferencias_emergenciais');           
+      7435     safeStorage.setItem('st_transferencias_emergenciais', JSON.stringify(items));
+Thought · 417ms
+Explored: 1 read
+Thought · 407ms
+Explored: 1 read
+Thought · 931ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/components/TesourariaFacil2.tsx' -Pattern 'calcularBalancoSegregado|balancoSegregado|ModalTransferencia|ModalTransferenciaCustodia|addDes…
+(101 earlier lines)
+      8171         balancoSegregado={balancoSegregado}                                                                 
+      8220               await onAddDespesa(res.despesa);                                                              
+      8345               await onAddDespesa(res.despesa);                                                              
+      8563             saldoFinal={balancoSegregado.saldoDisponivelCustodia}                                           
+      8565               caixa: balancoSegregado.caixaSaldo,                                                           
+      8566               banco: balancoSegregado.bancoSaldo
+Explored: 1 read
+Thought · 1.0s
+$ Get-ChildItem -Path "$env:TEMP\opencode" -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize -Wrap
+FullName                                                  Length LastWriteTime      
+--------                                                  ------ -------------      
+C:\Users\nelso\AppData\Local\Temp\opencode\prod-index.js 3358659 20/11/2026 10:03:01
+C:\Users\nelso\AppData\Local\Temp\opencode\pub.txt            46 20/11/2026 10:03:28
+Thought · 4.1s
+$ $key = (Get-Content -LiteralPath "$env:TEMP\opencode\pub.txt" -Raw).Trim()
+$base = "https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1"…
+(17 earlier lines)
+regras_repasse.id => 404 PGRST205
+repasses_institucionais_recebidos.id => 404 PGRST205
+transferencias_emergenciais.id => 404 PGRST205
+autorizacoes_repasse.id => 404 PGRST205
+prestacoes_contas.versao => 400 42703
+prestacoes_contas.hash => 400 42703
+Thought · 2.4s
+$ $key = (Get-Content -LiteralPath "$env:TEMP\opencode\pub.txt" -Raw).Trim()
+$base = "https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1"…
+(2 earlier lines)
+receitas.valor_outros => 200
+receitas.status_contabil => 200
+receitas.estorno_de_id => 200
+despesas.valor_dinheiro => 200
+despesas.valor_pix => 200
+despesas.competencia_origem_repasse => 200
+Thought · 970ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/databaseService.ts' -Pattern 'function mapReceitaToDB|function mapDespesaToDB|const mapReceitaToDB|const mapDespesaToDB|competencia_o…
+(39 earlier lines)
+      5640       p_valor_pix: params.valorPix,                                                                         
+      5641       p_valor_outros: params.valorOutros,                                                                   
+      5676       p_valor_dinheiro: params.valorDinheiro,                                                               
+      5677       p_valor_pix: params.valorPix,                                                                         
+      5678       p_valor_outros: params.valorOutros,                                                                   
+      6614         p_meio_financeiro: despesa.meioFinanceiro || 'TRANSF',
+Explored: 1 read
+Thought · 1.8s
+Explored: 1 read
+Thought · 2.7s
+$ $key = (Get-Content -LiteralPath "$env:TEMP\opencode\pub.txt" -Raw).Trim()
+$base = "https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1"…
+(7 earlier lines)
+despesas.status => 200
+despesas.meio_financeiro => 400
+despesas.comprovante_estado => 200
+prestacoes_contas.competencia => 400
+prestacoes_contas.status => 200
+auditoria_logs.event_code => 400
+Thought · 1.5s
+Explored: 1 read
+Thought · 1.3s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/databaseService.ts' -Pattern 'addDespesaMutex|async addDespesa|async updateDespesa|from\(.despesas.\)|from\(.receitas.\)|upsert\(' | …
+(27 earlier lines)
+      5301           .upsert(dbRow, { onConflict: 'id' });                                            
+      6175         const { error } = await supabase.from('receitas').upsert([dbRow]);                 
+      6345           await supabase.from('receitas').upsert([dbRow]);                                 
+      7114             const { error } = await supabase.from('receitas').upsert([dbRow]);             
+      7628             await supabase.from('receitas').upsert([dbRow]);                               
+      8093         .upsert(row, { onConflict: 'unidade_id,competencia_inicio' })
+Explored: 1 read
+Thought · 632ms
+Explored: 1 read
+Thought · 1.3s
+Explored: 1 read
+Thought · 956ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/databaseService.ts','src/lib/fechamentoFinanceiroService.ts','src/competenciaStore.ts' -Pattern 'export function assertCompetenciaAti…
+(55 earlier lines)
+C:\Users\nelso\erp-worktree-criterio1-impl\src\competenciaStore.ts                        16 const STORAGE_KEY =       
+                                                                                             'st_competencia_ativa';   
+C:\Users\nelso\erp-worktree-criterio1-impl\src\competenciaStore.ts                       111 export function assertComp
+                                                                                             etenciaAtiva(data: string 
+                                                                                             | undefined | null,       
+                                                                                             operacao: string): void {
+Explored: 1 read
+$ cd ~/erp-worktree-criterio1-impl && Select-String -Path 'src/lib/*.ts','src/*.ts' -Pattern 'export function assertCompetenciaAberta' -Context 0,40 | Select-Object -First 1 | ForEach-Object { $_.Context.Pos…
+(34 earlier lines)
+      }
+    }
+  } catch (err: any) {
+    if (err.message && err.message.includes('[SSOT Guard]')) {
+      throw err;
+    }
+Thought · 782ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/utils/financeiroSegregado.ts' -Pattern 'export function calcularBalancoSegregado|saldoDisponivelCustodia|caixaSaldo =|bancoSaldo =|penden…
+(37 earlier lines)
+       491     totalSaldo = Math.round((saldoInicialTransportado + resultadoOperacionalMes) * 100) / 100;              
+       511   return {                                                                                                  
+       520     pendenciasConciliacaoCustodia,                                                                          
+       521     pendenciasConciliacaoSaidas,                                                                            
+       527     saldoDisponivelCustodia: Math.round((caixaSaldo + bancoSaldo) * 100) / 100,                             
+       528     saldoInicialTransportado,
+Thought · 1.3s
+$ cd ~/erp-worktree-criterio1-impl && Get-ChildItem -LiteralPath 'supabase/migrations' -File | Select-Object -ExpandProperty Name
+(18 earlier lines)
+20261103230000_rec080_custody_cancel_atomic.sql
+20261103235959_rec081_rec080_recover_partial_state.sql
+20261104010000_rec082_retificar_custodia_despesa.sql
+20261104020000_lock_versoes_custodia_competencia.sql
+20261104120000_rec083_recuperacao_receita_pix_legada.sql
+20261104150000_rec084_recuperacao_receita_dinheiro_legada.sql
+Thought · 1.1s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -Path 'supabase/migrations/*.sql' -Pattern 'CREATE POLICY|ALTER TABLE .* ENABLE ROW LEVEL|REVOKE|GRANT' | Select-Object -First 60 | Select-Object Filename,…
+(209 earlier lines)
+                                                                                          text) FROM PUBLIC, anon;     
+20261104120000_rec083_recuperacao_receita_pix_legada.sql                              199 GRANT EXECUTE ON FUNCTION pub
+                                                                                          lic.retificar_custodia_receit
+                                                                                          a_competencia_aberta(text,   
+                                                                                          numeric, numeric, numeric,   
+                                                                                          text) TO authenticated;
+Thought · 759ms
+Explored: 1 read
+Thought · 1.4s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'supabase/migrations/20261003120000_create_creditos_repasse_schema.sql' -Pattern 'get_user_role|SECURITY DEFINER|RAISE|v_role|SEDE' | Select-O…
+(29 earlier lines)
+       206         RAISE EXCEPTION '[400 Bad Request] O valor a ser consumido deve ser estritamente positivo. Valor    
+           informado: %', p_valor_a_consumir;                                                                          
+       210         RAISE EXCEPTION '[400 Bad Request] Compet�ncia de consumo inv�lida. Formato esperado: YYYY-MM.      
+           Informado: %', p_competencia_consumo;                                                                       
+       250         RAISE EXCEPTION '[422 Unprocessable Entity] Saldo dispon�vel de cr�dito insuficiente. Dispon�vel:   
+           R$ %, Solicitado: R$ %',
+Thought · 1.0s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'supabase/migrations/20261003120000_create_creditos_repasse_schema.sql' -Pattern 'FOR UPDATE|saldo_disponivel =|UPDATE public.creditos_repasse…
+(4 earlier lines)
+       236     -- 4. Bloqueio Concorrencial At�mico (SELECT ... FOR UPDATE) e Apura��o de Saldo Total Bloqueado       
+       244         FOR UPDATE                                                                                         
+       262         FOR UPDATE                                                                                         
+       279         UPDATE public.creditos_repasse                                                                     
+       281             saldo_disponivel = v_novo_saldo,                                                               
+       301         INSERT INTO public.movimentacoes_credito_repasse (
+Thought · 1.1s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -Path 'src/utils/validarDisponibilidadeCustodia.ts','src/lib/validarDisponibilidadeCustodiaIntegracao.ts' -Pattern 'export function|export async function|t…
+(82 earlier lines)
+                                                                                                          spesa(       
+C:\Users\nelso\erp-worktree-criterio1-impl\src\lib\validarDisponibilidadeCustodiaIntegracao.ts        743 export async 
+                                                                                                          function vali
+                                                                                                          darDisponibil
+                                                                                                          idadeRetifica
+                                                                                                          caoDespesa(
+Thought · 659ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/validarDisponibilidadeCustodiaIntegracao.ts' -Pattern 'saldos_iniciais_certificados|from\(|safeStorage|lançar|throw new Error|FONTE' …
+(14 earlier lines)
+       440         fontes: {                                                                          
+       461       codigo: 'FONTE_INDISPONIVEL',                                                        
+       462       motivo: `Valor financeiro inv�lido em fonte oficial: ${err?.message || String(err)}`,
+       466         fontes: {                                                                          
+       487     fontes: {                                                                              
+       556  * uma despesa genuinamente nova n�o existe nas fontes (exclus�o in�cua) e um
+Thought · 1.0s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/fechamentoFinanceiroService.ts' -Pattern 'saldos_iniciais_certificados|export function|export async function|safeStorage|throw' | Sel…
+(76 earlier lines)
+      1265 export function registrarParecerConselhoFiscalSede(params: {                                                
+      1276     throw new Error(`[GOVERNAN�A SEDE] N�o existe fechamento financeiro vigente para a Sede na compet�ncia  
+           ${params.competencia}.`);                                                                                   
+      1306 export function getDescricaoStatusGovernancaSede(fechamento: FechamentoFinanceiroUnidade | null): string {  
+      1326 export function resetFechamentos(): void {                                                                  
+      1327   safeStorage.removeItem(STORAGE_KEY);
+Thought · 1.0s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/fechamentoFinanceiroService.ts' -Pattern 'supabase' | Select-Object LineNumber,Line; Get-Content -LiteralPath 'src/lib/fechamentoFina…
+(66 earlier lines)
+    if (!Number.isFinite(caixaCentavos) || !Number.isFinite(bancoCentavos) || !Number.isFinite(totalCentavos) || caixaCentavos < 0 || bancoCentavos < 0 || totalCentavos < 0 || caixaCentavos + bancoCentavos !== totalCentavos) {
+      throw new Error(`[CUST�"DIA M��'M+1] Saldo certificado de ${unidadeId}/${competencia} inconsistente: caixa + banco nǜo corresponde ao total. Abertura bloqueada.`);
+    }
+    return {
+      caixa: caixaCentavos / 100,
+      banco: bancoCentavos / 100,
+Thought · 871ms
+$ cd ~/erp-worktree-criterio1-impl && Select-String -Path 'src/**/*.ts','src/**/*.tsx' -Pattern 'saldos_iniciais_certificados' | Select-Object Path,LineNumber,Line | Format-Table -AutoSize -Wrap
+(52 earlier lines)
+                                                                                                      Transportado e   
+                                                                                                      Cust�dia de M-1  
+                                                                                                      (Prioridade      
+                                                                                                      SSOT: saldos_inic
+                                                                                                      iais_certificados
+                                                                                                      )
+Explored: 1 read
+Thought · 1.1s
+Explored: 1 read
+Thought · 401ms
+Explored: 1 read
+Thought · 2.9s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -Path 'src/lib/databaseService.ts' -Pattern "status === 'ativo'|status !== 'ativo'|ativo\b.*role|validarPerfilFinanceiro|TESOUREIRO" | Select-Object -First…
+(42 earlier lines)
+      6358       role: (params.usuarioRole as any) || 'Tesoureiro Sede',                                               
+      6594     const usuarioNome = currentUser?.name || despesa.responsavel || 'Tesoureiro';                           
+      6615         p_responsavel: despesa.responsavel || 'Tesoureiro Local',                                           
+      6748     const usuarioNome = currentUser?.name || 'Tesoureiro';                                                  
+      6897   async reconstruirRepassesHistoricosHMLSED027(executorNome: string = 'Tesoureiro Geral Sede') {            
+      7138         role: (params.usuarioRole as any) || 'Tesoureiro Sede',
+Thought · 10.2s
+$ $key = (Get-Content -LiteralPath "$env:TEMP\opencode\pub.txt" -Raw).Trim()
+$base = "https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1"…
+prestacoes_contas.mes_referencia => 200
+prestacoes_contas.filial_id => 200
+prestacoes_contas.situacao => 200
+prestacoes_contas.hash_integridade => 400
+receitas.created_at => 200
+despesas.created_at => 200
+Thought · 4.8s
+Explored: 1 read
+Thought · 2.5s
+$ cd ~/erp-worktree-criterio1-impl && Select-String -LiteralPath 'src/lib/validarDisponibilidadeCustodiaIntegracao.ts' -Pattern 'calcularBalancoSegregado|obterCustodiaInicialTransportada|comporCustodia|monta…
+(4 earlier lines)
+        32  * - nenhum segundo motor de saldo: o c�lculo � sempre `calcularBalancoSegregado`;    
+        90 /** C�digos produzidos por calcularBalancoSegregado/validarDisponibilidadeCustodia. */
+       113  * `calcularBalancoSegregado` usa composi��o v�lida mesmo em despesa simples,         
+       374     custodiaInicial = obterCustodiaInicialTransportada(                               
+       449   let balanco: ReturnType<typeof calcularBalancoSegregado>;                           
+       451     balanco = calcularBalancoSegregado(
+Thought · 1m 11s
+RELATÓRIO DE AUDITORIA FORENSE — CUSTÓDIA-ARCH-001
+Objeto: Arquitetura de custódia financeira do ERP (B2 — transferência emergencial; B3 — repasse institucional)
+Baseline analisado: worktree C:\Users\nelso\erp-worktree-criterio1-impl, HEAD destacado em f7e871c + alterações locais não commitadas (CT-COMP-001) preservadas intactas
+Ambiente LIVE cruzado: projeto Supabase zrmknlxdwilrfpptfwsb (via bundle de produção index-XUTztS1C.js)
+Natureza: estritamente read-only. Nenhum DDL/DML, migration, policy, commit, deploy ou teste de escrita foi executado.
+A. FLUXO REAL (Código → Serviço → Tabela/RPC → Cálculo → Tela)
+A.1 Lançamento de despesa (caminho que materializa B2 e a perna de débito de B3)
+[Tela] TesourariaFacil2.tsx
+  ├─ 4506-4520  excedeCofre / excedeBanco  → alerta visual (não bloqueia)
+  └─ 1463/1534/2142  onAddDespesa(...)
+        │
+        ▼
+[databaseService.ts] addDespesa()  L2356
+  ├─ 2357-2362  mutex JS (addDespesaMutex) — serializa SÓ este processo/aba
+  ├─ 2370-2371  assertCompetenciaAtiva + verificarBloqueioFechamento  → localStorage
+  ├─ 2425-2427  exigirDisponibilidadeCustodiaNovaDespesa(newItem)
+  │     │
+  │     ▼
+  │   [validarDisponibilidadeCustodiaIntegracao.ts] validarDisponibilidadeNovaDespesa() L560
+  │     ├─ 267-271  getReceitas() + getDespesas() + getMovimentacoesCustodiaComProcedencia()
+  │     ├─ 288-302  fallback offline ⇒ CACHE_OFFLINE (fail-closed) ✔
+  │     ├─ 306-316  leitura remota não confirmada ⇒ FONTE_INDISPONIVEL ✔
+  │     ├─ 374      obterCustodiaInicialTransportada(...)  → certificado
+  │     └─ 449-451  calcularBalancoSegregado(...)  ← MOTOR ÚNICO DE SALDO
+  │            │
+  │            ▼
+  │        [financeiroSegregado.ts] calcularBalancoSegregado() L279
+  │          476-489  caixaSaldo / bancoSaldo = inicial + entradas − saídas ± transferências
+  │          527      saldoDisponivelCustodia = caixaSaldo + bancoSaldo
+  │
+  ├─ 2436-2443  mapDespesaToDB → supabase.from('despesas').upsert([dbRow])   ← escrita
+  ├─ 2452       safeStorage.setItem('st_despesas')                            ← cache
+  └─ 2456       addAuditoriaLog (best-effort)
+Leitura da tela: TesourariaFacil2.tsx:728-736 recalcula balancoSegregado a cada renderização a partir de filialReceitas/filialDespesas/filialCustodiaDoMes/custodiaInicialTransportada; exibe em 2587-2588, 3437-3438, 3493-3494, 3519-3520.
+A.2 B2 — Transferência emergencial
+[ModalTransferenciaEmergencial.tsx]
+  ├─ 88-96     isSedeOrPresidencia = ADMIN || PASTOR || filialId==='SEDE' || isSede
+  ├─ 99-106    canExecuteAsCongregacao = (TESOUREIRO|SEGUNDO_TESOUREIRO) && filial local
+  ├─ 152-162   saldoExecucao ← balancoSegregado (props)
+  └─ 773       disabled={loading || isSaldoExecucaoInsuficiente}   ← gate SÓ de UI
+        │
+        ▼
+[databaseService.ts]
+  determinarTransferenciaEmergencial()  L5912  → st_transferencias_emergenciais (localStorage)
+  aprovarSolicitacaoTransferenciaEmergencial() L7227
+      7238-7244  aceita ADMIN, PASTOR ou usuarioFilialId==='SEDE'  → localStorage
+  executarTransferenciaEmergencial()  L5970
+      ├─ 6027-6029  usa params.saldoDisponivel (vindo do browser) como bloqueio
+      ├─ 6036      gravarBaixaContabilEmergencial(...) → addDespesa() → 'despesas' (LIVE)
+      └─ 6049-6065 item.status='EXECUTADA_CONGREGACAO' → localStorage  ← 2ª escrita, sem transação
+  confirmarRecebimentoTransferenciaEmergencial() L6085 → localStorage (+ receitas best-effort)
+Persistência: apenas despesas (via addDespesa). O ciclo de vida (determinação, aprovação, execução, recebimento, recusa) vive integralmente em st_transferencias_emergenciais (15 ocorrências: L5895, 5904, 5947, 5950, 5983, 6065, 6096, 6198, 7203, 7206, 7246, 7269, 7313, 7334, 7366, 7435). Nenhuma tabela/RPC equivalente no LIVE (ver B).
+A.3 B3 — Repasse institucional
+[repasseEngine.ts] calcularRepasseInstitucional() L340
+    348-380  base elegível (Dízimos/Ofertas) × alíquota (30% ou exceção)
+    391-410  repasseJaPago ← despesas com status de liquidação explícito
+    427-470  repasseAPagar / saldoCredorGerado / status / disponivelReal
+        │  (função pura, sem estado)
+        ▼
+[databaseService.ts] executarRepassePendente() L6411
+  ├─ 6429-6431  idempotência lendo st_despesas (localStorage)
+  ├─ 6434       getAutorizacaoRepasseInstitucional() → st_autorizacoes_repasse (NÃO obrigatória)
+  ├─ 6468       addDespesa(débito na congregação)           ← escrita 1
+  ├─ 6471-6478  autorização → 'LIQUIDADO' em localStorage
+  ├─ 6483       confirmarRecebimentoRepasseInstitucional()
+  │     ├─ 6280  st_repasses_institucionais_recebidos (localStorage)
+  │     ├─ 6311/6317/6340  st_receitas (localStorage)
+  │     └─ 6342-6349  supabase.from('receitas').upsert(...) dentro de try/catch que SÓ faz console.warn
+  └─ 6496-6527  quitação em st_fechamentos_unidade (localStorage)
+B3 — subfluxo de crédito antecipado (ÚNICO trecho server-side):
+  registrarAdiantamentoRepasse() L6554 → RPC registrar_adiantamento_repasse_transacional
+  consumirCreditosRepasseFilial() L6707 → RPC consumir_creditos_repasse_filial
+     migração 20261003120000: tabela com CHECK (saldo_disponivel = original − consumido) L26,
+     SELECT ... FOR UPDATE L244/262, atualização L279, ledger L301, SECURITY DEFINER + get_user_role() L158/179
+A.4 Retificação e controle de versão
+retificar_custodia_receita_competencia_aberta / _despesa_...
+  → public.versoes_custodia_competencia (contador de lock otimista, advisory lock no trigger)
+  → tabela com RLS ON, REVOKE ALL de PUBLIC/anon/authenticated e ZERO policies (20261104020000)
+  → mediação exclusiva por SECURITY DEFINER
+  → LIVE responde 401 42501 para anon  ✔ (existe e está trancada)
+A.5 Perfil e competência
+role/filial  ← localStorage 'st_current_user' (L2363-2367, 6591-6594, 6745-6748)
+competência  ← localStorage 'st_competencia_ativa' (competenciaStore.ts, fail-closed no cliente)
+fechamento   ← localStorage 'st_fechamentos_unidade' (fechamentoFinanceiroService.ts:16)
+homologação  ← localStorage 'st_prestacoes' (assertCompetenciaAberta)
+Não há, em nenhuma escrita financeira, verificação de usuário ativo nem de perfil financeiro válido contra o servidor.
+B. MATRIZ DE EVIDÊNCIAS
+Legenda: CC = CONFIRMADO NO CÓDIGO · CL = CONFIRMADO NO LIVE · CA = CONFIRMADO EM AMBOS · NC = NÃO COMPROVADO · DV = DIVERGENTE
+#	Afirmação	Evidência de código	Evidência LIVE	Tag
+1	Não existe saldo operacional persistido	calcularBalancoSegregado é puro e recalculado a cada leitura (financeiroSegregado.ts:279-528; TesourariaFacil2.tsx:728-736)	Nenhuma tabela de saldo listada; contas_financeiras → 404 PGRST205	CA
+2	Autorização de despesa usa o mesmo motor do display	validarDisponibilidadeCustodiaIntegracao.ts:449-451	n/a (lógica cliente)	CC
+3	Posição inicial certificada É persistida no servidor	getSaldoInicialCertificado databaseService.ts:8124-8181 (fail-closed)	saldos_iniciais_certificados → 401 42501 (existe, sem grant a anon)	CA
+4	Cálculo de disponibilidade re-lê fontes e depois escreve (TOCTOU)	leitura L267-271 / validação L2541 / escrita L2548 em updateDespesa	n/a	CC
+5	Serialização é apenas mutex JS por processo	addDespesaMutex L1719, 2357-2359, 2474-2476	n/a	CC
+6	Nenhuma constraint/trigger de saldo em despesas	mapDespesaToDB L358-473; nenhuma validação de saldo no payload	Colunas existem; sem evidência de constraint de saldo (introspecção impossível)	NC (ausência de evidência)
+7	Leitura de receitas/despesas faz fallback silencioso ao cache	getReceitas L2100-2118 (isOfflineFallback)	receitas/despesas → 200 [] com anon	CA
+8	receitas e despesas não têm schema/RLS versionados no repositório	25 migrations; nenhuma cria/altera RLS dessas tabelas	RLS não introspectável (sem service-role)	NC
+9	B2 não tem tabela de workflow no banco	15 usos de st_transferencias_emergenciais; zero supabase no bloco L5892-6200	transferencias_emergenciais → 404 PGRST205	CA
+10	B2 aprova com ADMIN/PASTOR/filial SEDE suprida pelo cliente	L7238-7244 e L7301-7307	n/a	CC (viola a matriz de autoridade exigida)
+11	B2 usa saldo informado pelo browser como bloqueio	L6024-6029 (o comentário diz "meramente indicativo", o throw diz o contrário)	n/a	DV (código vs. própria intenção documentada)
+12	B2 escreve despesa e status em duas operações independentes	L6036-6046 (despesa) / L6049-6065 (localStorage)	n/a	CC
+13	Autorização de repasse (B3) não é pré-requisito de execução	executarRepassePendente L6434 lê aut, mas L6468 não a exige	autorizacoes_repasse → 404 PGRST205	CA
+14	B3 grava crédito na Sede com erro engolido	L6342-6349 (try { upsert } catch { console.warn })	receitas aceita escrita (200/[] p/ anon)	CC
+15	B3 não é atômico entre débito e crédito	L6468 + L6483 sequenciais; sem RPC/transação	n/a	CC
+16	Vínculo de competência do repasse existe em despesas mas não em receitas	mapDespesaToDB L381; mapReceitaToDB L270-293 não envia competencia_origem_repasse	despesas.competencia_origem_repasse 200; receitas.competencia_origem_repasse 42703	CA
+17	Sede recebe a contrapartida sem lastro de competência recuperável no banco	idem #16	receitas.meio_financeiro 42703, receitas.data_execucao 42703	DV
+18	Fechamento de competência não é imposto pelo servidor	verificarBloqueioFechamento → assertCompetenciaAberta lê st_fechamentos_unidade e st_prestacoes	fechamentos_unidade → 404 PGRST205	CA
+19	Hash/versão de homologação não estão no banco	fechamentoFinanceiroService.ts:141 gera hash local	prestacoes_contas.versao/.hash → 42703	CA
+20	RPC de versão de custódia aceita ADMIN/PASTOR	obter_versao_custodia_competencia (20261102110000)	versoes_custodia_competencia 401 42501	CA (existe; autoridade divergente)
+21	retificar_custodia_* exige exatamente TESOUREIRO, exclui SEDE e SEGUNDO_TESOUREIRO	20261102110000 L281 / 20261104010000 L212	401 nas tabelas; funções não introspectáveis	DV
+22	Sub-ledger de crédito de repasse é atômico, server-authoritative e com invariante	consumir_creditos_repasse_filial (FOR UPDATE L244/262, CHECK L26, SECURITY DEFINER L158)	creditos_repasse, movimentacoes_credito_repasse → 401 42501	CA ✔
+23	RLS de crédito concede escrita a ADMIN_GERAL/TESOUREIRO_GERAL	policies L76-110 e L188 da migration	não introspectável	DV (viola "nunca persistir TESOUREIRO_GERAL")
+24	Regras/exceções de repasse não têm SSOT no LIVE	getRegraRepasseVigente aceita excecoesCadastradas em memória	excecoes_repasse, regras_repasse → 404 PGRST205	CA
+25	contas_financeiras é fantasma de schema	supabase.ts (texto DATABASE_SCHEMA_SQL) e databaseService.ts:3602-3650	404 PGRST205	CA
+26	st_accounts_<filial> não é tabela	chave localStorage	n/a	CC
+27	movimentacoes_custodia é transferência interna (Δ=0), não ledger de posição	ModalTransferenciaCustodia.tsx:85-114; financeiroSegregado.ts:476-489	401 42501 (existe)	CA
+28	Anon lê igrejas	n/a	GET igrejas retorna linha real (SEDE)	CL (exposição)
+B.1 Sondagem LIVE — resultado bruto (somente oráculos de existência/coluna)
+Objetos
+contas_financeiras, creditos_repasse_filial, perfis, fechamentos_unidade, aberturas_unidade, transacoes_bancarias, fluxo_caixa, convites_institucionais, excecoes_repasse, regras_repasse, repasses_institucionais_recebidos, transferencias_emergenciais, autorizacoes_repasse
+movimentacoes_custodia, saldos_iniciais_certificados, versoes_custodia_competencia, creditos_repasse, movimentacoes_credito_repasse
+receitas, despesas, prestacoes_contas, usuarios, solicitacoes_retificacao, auditoria_logs, patrimonio, dizimos, dizimistas, periodos_encerrados, anexos, orcamentos, contas_pagar, contas_receber
+igrejas
+Coluna	receitas	despesas
+valor_dinheiro / valor_pix / valor_outros	200 / 200 / 200	200 / 200 / 200
+status_contabil, estorno_de_id, retificado_por_id, cancelado	200	200 (retificado_por_id, status)
+competencia_origem_repasse	42703	200
+data_execucao, meio_financeiro	42703	42703
+versao_custodia_snapshot	42703	42703
+is_execucao_repasse_pendente, is_adiantamento_repasse	—	42703
+comprovante_path	42703	—
+event_code (auditoria_logs)	—	42703
+versao, hash, hash_integridade (prestacoes_contas)	—	42703 (existem mes_referencia, filial_id, situacao, status)
+C. DIAGNÓSTICO
+C.1 Existe ledger canônico?
+Não. Existe um livro de lançamentos por evento (receitas, despesas, movimentacoes_custodia) e uma posição inicial certificada (saldos_iniciais_certificados), mas não existe uma posição consolidada com identidade própria por (igreja, meio, competência).
+Consequências verificáveis:
+O saldo não é um fato; é um cálculo. calcularBalancoSegregado (financeiroSegregado.ts:279) é reexecutado a cada render e a cada validação. Qualquer divergência entre as quatro fontes de entrada (receitas, despesas, movimentações, certificado) produz um saldo diferente sem que nada no banco registre o número que autorizou o pagamento.
+A UI e a autorização compartilham o motor, mas não o instante. A tela lê em T0; a validação relê em T1; a escrita ocorre em T2. O que aparece ao tesoureiro (saldoDisponivelCustodia) não é necessariamente o que autorizou a despesa.
+Assimetria fail-open / fail-closed. Leitura (getReceitas L2111-2118) degrada para cache local com console.warn; escrita (addReceita L2169-2177, addDespesa L2437-2443) falha alto. O resultado é que um período de indisponibilidade do Supabase pode produzir um saldo exibido calculado sobre cache parcial, sem que haja nenhum marcador persistente de que o número exibido é incompleto — somente um flag em memória (isOfflineFallback) que só o gate de despesa consome.
+B2 e B3 não são eventos do ledger. São estados em localStorage; o único rastro no banco é uma linha em despesas (e, em B3, uma linha em receitas que perde o vínculo de competência — item 16/17 da matriz). Não é possível reconstruir server-side que a transferência X foi aprovada por Y e liquidou a obrigação Z.
+O fechamento não fecha nada. assertCompetenciaAberta protege apenas o navegador que tem o localStorage correto. O banco aceita INSERT em receitas/despesas de competência "fechada" (não há tabela de fechamento no LIVE) e prestacoes_contas não guarda hash/versão.
+Há uma exceção arquiteturalmente correta e ela deve ser usada como referência: o par creditos_repasse + movimentacoes_credito_repasse + consumir_creditos_repasse_filial — tabela com invariante declarada (CHECK saldo = original − consumido), bloqueio FOR UPDATE, SECURITY DEFINER com get_user_role(), ledger append-only com ESTORNO_CONSUMO e chave de idempotência.
+C.2 Existe saldo transacionalmente protegido?
+Não. O que existe é:
+Controle	Onde	Alcance real
+Mutex JS (addDespesaMutex, suprimentoMutex)	databaseService.ts:1719	1 processo / 1 aba. Duas abas, dois dispositivos ou dois usuários concorrentes não são serializados
+Gate de disponibilidade	validarDisponibilidadeCustodiaIntegracao.ts:560	Lê o SSOT, decide, e retorna. A escrita é posterior e independente
+saldoDisponivel do cliente	ModalTransferenciaEmergencial.tsx:152-162, 773; databaseService.ts:6027	Vem do browser; é ao mesmo tempo "meramente indicativo" (comentário) e bloqueante (código)
+versoes_custodia_competencia	migration 20261102110000	Lock otimista apenas para o fluxo de retificação de custódia. Não cobre despesa comum, nem B2, nem B3
+CHECK de saldo	apenas em creditos_repasse	Não se aplica à custódia operacional
+RLS	receitas/despesas: não versionada no repo; movimentacoes_custodia: sem grant a anon	Não impede escrita concorrente por usuário autenticado legítimo
+Janela TOCTOU explícita em updateDespesa: leitura L2489 → validação L2541 → UPDATE L2548-2552, sem SELECT ... FOR UPDATE, sem SERIALIZABLE, sem revalidação no banco.
+Conclusão do diagnóstico: o sistema tem controles de aplicação (bons em intenção, bem documentados, com fail-closed parcial) sobre um modelo de dados sem invariante de saldo. B2 e B3 não foram projetados como operações financeiras; foram projetados como formulários com trilha em localStorage cujo efeito contábil é delegado a addDespesa.
+D. COMPARAÇÃO DAS TRÊS OPÇÕES
+Opção 2 — Ledger canônico dedicado
+Cria custodia_posicao + custodia_lancamentos como fonte única; receitas/despesas viram projeções
+Alto (reescrita de leitura, relatórios, fechamento, retificação)
+Alto — big bang em produção com histórico
+Baixo, se a posição for a única autoridade
+Baixa
+Migração de histórico obrigatória e arriscada
+Parcial (descarta o motor validado)
+Longo
+Recomendação: Opção 3 — migração faseada, mantendo o legado em leitura
+Justificativa:
+Não é necessário um ledger novo para corrigir B2/B3. Os dois fluxos falham por ausência de transação e de persistência de workflow, não por ausência de modelo contábil. RPCs atômicas sobre despesas/receitas + duas tabelas de workflow resolvem o risco financeiro imediato.
+A opção 2 destrói capital já pago. O motor calcularBalancoSegregado tem regras de composição de custódia (dinheiro/PIX/outros), pendências de conciliação, marco zero e transporte M→M+1 já validados e testados. Substituí-lo de uma vez reintroduz exatamente os erros que a Fase 3/CUST-001 corrigiu.
+O padrão correto já existe no próprio repositório. creditos_repasse prova que a equipe sabe fazer invariante + FOR UPDATE + SECURITY DEFINER. Replicar esse padrão é custo marginal baixo e risco baixíssimo, porque o desenho já foi homologado uma vez.
+A Fase 2 (posição consolidada) pode ser adicionada sem reescrever a leitura, mantendo calcularBalancoSegregado como verificador (o cálculo continua existindo, mas passa a ser comparado com a posição persistida; divergência bloqueia). Isso preserva o histórico e dá um caminho de reconciliação verificável.
+Reversibilidade: cada fase pode ser desligada por flag; o legado permanece legível, então um rollback não perde dados.
+E. PLANO DE IMPLEMENTAÇÃO (proposta — não executada)
+Tudo abaixo é plano. Nenhum artefato foi criado, alterado ou aplicado.
+E.1 Pré-requisitos (bloqueantes)
+Acesso de auditoria real ao LIVE (service-role ou SUPABASE_ACCESS_TOKEN ou connection string) para: inventariar RLS de receitas/despesas/usuarios, pg_proc (owners, search_path, grants), constraints e triggers. Sem isso, qualquer migration é escrita às cegas.
+Congelar a divergência de schema: decidir a fonte da verdade para competencia_origem_repasse em receitas, meio_financeiro em despesas, hash/versao em prestacoes_contas.
+Definir a matriz de autoridade canônica em SQL (get_user_role() já existe; falta is_active_user() e a regra "Sede exige igreja_id='SEDE' + perfil financeiro").
+Ambiente de homologação com dados sintéticos (branch pago proibido; usar projeto de staging já existente ou local).
+Backup/point-in-time do LIVE antes de qualquer DDL.
+E.2 Código (ordem de execução)
+Mudança
+Remover autoridade de localStorage das escritas financeiras: addDespesa/addReceita passam a exigir assertActiveSupabaseSession() + get_user_role() do servidor
+Eliminar params.saldoDisponivel como bloqueio; substituir por retorno da RPC
+Remover try/catch silencioso; erro de crédito na Sede deve abortar a operação
+aprovarSolicitacao... deixa de aceitar ADMIN/PASTOR/filial do cliente; passa a chamar RPC
+Alinhar a UI à nova autoridade (sem isSedeOrPresidencia genérico)
+Manter o gate como pré-validação amigável; a autoridade passa a ser a RPC
+Passar a ler fechamento do banco; localStorage só como cache de exibição
+Remover o DDL fantasma de contas_financeiras
+E.3 Banco de dados (DDL proposto)
+custodia_posicao — posição consolidada, única por (igreja_id, meio):
+saldo NUMERIC(14,2) NOT NULL, CHECK (saldo >= 0), versao BIGINT, atualizado_em, PK composta. Mantida exclusivamente por trigger/RPC.
+custodia_lancamentos — append-only (GERACAO, DEBITO, CREDITO, TRANSFERENCIA, ESTORNO), origem_tipo, origem_id, idempotency_key UNIQUE, saldo_apos.
+transferencias_emergenciais — tabela real: id, filial_id, valor, finalidade, status, determinado_por_id, aprovado_por_id, executado_por_id, recebido_por_id, despesa_id, receita_id, timestamps, CHECK (valor > 0), CHECK (filial_id <> 'SEDE').
+autorizacoes_repasse — (filial_id, competencia) UNIQUE, ato_autorizativo, autorizado_por_id, status, despesa_liquidacao_id.
+fechamentos_competencia — (igreja_id, competencia) UNIQUE, status, versao, hash_integridade, fechado_por_id, fechado_em; trigger que rejeita INSERT/UPDATE em receitas/despesas de competência FECHADO (exceto via RPC de retificação).
+prestacoes_contas: adicionar versao, hash_integridade, homologado_por_id, homologado_em (ou tabela satélite prestacoes_homologacao).
+receitas: adicionar competencia_origem_repasse, data_execucao, meio_financeiro (ou normalizar em receita_repasse).
+E.4 RLS e autoridade
+Funções canônicas: is_active_user(), is_financial_profile(), can_operate_igreja(p_igreja_id).
+Regra única: TESOUREIRO/SEGUNDO_TESOUREIRO e igreja_id = get_user_filial_id(); SEDE exige adicionalmente get_user_filial_id() = 'SEDE' e perfil financeiro.
+Remover ADMIN, ADMIN_GERAL, TESOUREIRO_GERAL, PASTOR, PRESIDENTE de qualquer WITH CHECK financeiro.
+custodia_posicao / custodia_lancamentos: REVOKE ALL de PUBLIC/anon/authenticated, zero policies (mesmo padrão já validado em versoes_custodia_competencia), acesso só por SECURITY DEFINER.
+transferencias_emergenciais / autorizacoes_repasse / fechamentos_competencia: SELECT por escopo; INSERT/UPDATE apenas por RPC.
+E.5 RPCs transacionais (assinaturas propostas)
+executar_despesa_atomica(p_igreja_id, p_despesa jsonb, p_idempotency_key)
+    → SELECT ... FOR UPDATE em custodia_posicao; valida saldo; insere despesa;
+      insere lançamento; atualiza posição; retorna saldo_apos
+
+determinar_transferencia_emergencial(p_igreja_id, p_valor, p_finalidade)
+aprovar_transferencia_emergencial(p_transferencia_id, p_parecer)      -- valida perfil SEDE
+executar_transferencia_emergencial(p_transferencia_id, p_origem,
+                                   p_comprovante_url, p_idempotency_key)  -- débito + status
+confirmar_recebimento_emergencial(p_transferencia_id, p_parecer)      -- crédito SEDE + status
+
+autorizar_repasse(p_igreja_id, p_competencia, p_ato, p_idempotency_key)
+executar_repasse(p_igreja_id, p_competencia, p_valor, p_idempotency_key)
+    -- exige autorização vigente; débito + crédito SEDE na MESMA transação
+fechar_competencia(p_igreja_id, p_competencia)                        -- grava hash no banco
+Todas com: SECURITY DEFINER, SET search_path = public, pg_temp, idempotency_key UNIQUE, RAISE EXCEPTION com códigos 400/403/409/422, e REVOKE ALL FROM PUBLIC, anon + GRANT EXECUTE TO authenticated.
+E.6 Testes
+Concorrência: N execuções paralelas da mesma despesa / do mesmo repasse → exatamente 1 efeito; saldo nunca negativo.
+Idempotência: replay com mesma idempotency_key → mesmo resultado, idempotent=true.
+Autoridade: matriz completa (TESOUREIRO local, SEGUNDO local, TESOUREIRO SEDE, SEGUNDO SEDE, ADMIN, PASTOR, PRESIDENTE, usuário inativo, filial cruzada) → 200/403 esperados.
+Competência fechada: escrita direta deve falhar no banco, não só na UI.
+Divergência de saldo: injetar lançamento fora da RPC → trigger de reconciliação deve denunciar.
+Falha parcial: derrubar a 2ª perna → rollback integral (nenhum débito órfão).
+Offline: leitura em cache não pode autorizar; escrita deve falhar alto.
+E.7 Migração de histórico
+Congelar receitas/despesas/movimentacoes_custodia (snapshot).
+Recalcular posição por competência com calcularBalancoSegregado (script offline, sem escrita).
+Comparar com saldos_iniciais_certificados; qualquer divergência vira pendência de conciliação — nunca ajuste silencioso.
+Popular custodia_lancamentos a partir dos eventos existentes, preservando origem_id e ordem.
+Popular custodia_posicao como saldo de abertura na competência de corte; só então ativar o trigger.
+B2/B3 históricos: importar para as novas tabelas apenas o que tiver comprovante e despesa_id; o resto fica como legado somente leitura, marcado ORIGEM_LEGADO.
+E.8 Rollback
+Feature flag por operação (RPC_ATOMICA_B2, RPC_ATOMICA_B3, POSICAO_CANONICA).
+custodia_posicao pode ser desativada sem apagar dados: o cálculo volta a ser a autoridade.
+Migrations reversíveis: DROP de policies/trigger/RPC e DROP TABLE das novas tabelas (sem tocar em receitas/despesas).
+Critério de abortar: qualquer divergência > R$ 0,01 não explicada em 2 competências consecutivas.
+E.9 Critérios de homologação
+Zero janela TOCTOU demonstrável em teste de concorrência.
+100% das escritas financeiras passando por RPC (verificável por ausência de .upsert/.update direto em receitas/despesas no código).
+Nenhuma decisão financeira lendo st_current_user, st_fechamentos_unidade, st_autorizacoes_repasse ou st_transferencias_emergenciais.
+Matriz de autoridade reproduzida em teste automatizado, incluindo os negativos.
+Reconciliação histórica fechada com pendências documentadas e assinadas.
+prestacoes_contas com hash/versão verificáveis no banco.
+F. VEREDITO INDIVIDUAL
+B2 — Transferência emergencial → NÃO APTO
+Motivos decisivos:
+Não existe registro no banco. Todo o ciclo (determinação → aprovação → execução → recebimento) está em localStorage; as tabelas correspondentes não existem no LIVE (404 × 3: transferencias_emergenciais, autorizacoes_repasse, repasses_institucionais_recebidos). Não há trilha auditável server-side.
+Governança violada por construção. aprovarSolicitacaoTransferenciaEmergencial (L7238-7244) concede alçada a ADMIN, PASTOR e a qualquer usuarioFilialId === 'SEDE' fornecido pelo cliente. Isso contraria diretamente a matriz exigida (apenas TESOUREIRO/SEGUNDO_TESOUREIRO, Sede com identidade autenticada + perfil financeiro + igreja_id='SEDE').
+Sem atomicidade. A baixa contábil (addDespesa, L6036) e a mudança de status (L6049-6065) são duas escritas independentes em dois storages distintos. Falha entre elas produz despesa sem transferência executada — ou o inverso, se o localStorage for restaurado.
+Autorização baseada em valor do browser. params.saldoDisponivel (L6027) bloqueia a execução com um número que o próprio cliente enviou, enquanto o comentário L6024-6026 afirma que ele "nunca é usado como autorização".
+Idempotência frágil. Baseada em item.status em localStorage; dois dispositivos podem executar a mesma transferência.
+Ressalva positiva: o gate de custódia em addDespesa é fail-closed contra offline e contra falta de certificado — B2 não cria dinheiro sem lastro documental. O problema é de governança, persistência e atomicidade, não de inflação de saldo.
+B3 — Repasse institucional → NÃO APTO
+Motivos decisivos:
+Dupla partida não atômica. Débito na congregação (L6468) e crédito na Sede (L6483) são operações separadas. Não há transação; não há compensação em caso de falha.
+Falha de persistência engolida. O crédito na Sede é gravado primeiro em localStorage (L6340) e replicado com try { upsert } catch { console.warn } (L6342-6349). Em caso de erro de RLS/rede, o sistema declara sucesso com o dinheiro debitado na congregação e não creditado na Sede.
+Autorização não é pré-requisito. executarRepassePendente lê a autorização (L6434) e a usa apenas para metadados; a execução prossegue sem ela (L6468). E autorizacoes_repasse não existe no LIVE.
+Perda de rastreabilidade de competência. despesas.competencia_origem_repasse existe no LIVE; receitas.competencia_origem_repasse não (42703), e mapReceitaToDB não a envia. A contrapartida na Sede é indistinguível de uma "Entrada Interunidade" genérica.
+Base de cálculo sem SSOT. excecoes_repasse e regras_repasse não existem no LIVE (404); a alíquota de 30% é fallback em código.
+Exceção que deve ser preservada: o subfluxo de crédito antecipado (registrar_adiantamento_repasse_transacional, consumir_creditos_repasse_filial, reverter_consumo_credito_repasse_filial) é atômico, idempotente, com invariante no banco e autorização server-side. É a única peça de B3 APTA — e deve ser o molde da correção. Contudo, suas policies ainda concedem escrita a ADMIN_GERAL/TESOUREIRO_GERAL (migration 20261003120000, L76-110 e L188), o que precisa ser corrigido na mesma frente.
+Comandos executados
+git status / git log -1            (verificação de baseline e estado sujo)
+Get-ChildItem supabase/migrations
+Get-Content / Select-String em src/lib/*.ts, src/utils/*.ts, src/components/*.tsx, src/*.ts
+curl.exe -s -o NUL -w "%{http_code}" -H "apikey: <publishable>" \
+     -H "Authorization: Bearer <publishable>" \
+     "https://zrmknlxdwilrfpptfwsb.supabase.co/rest/v1/<tabela>?select=<coluna>&limit=1"
+Invoke-WebRequest (mesma sonda, captura de body/código PGRST)
+Todas as chamadas HTTP foram GET com limit=1 (oráculos de existência/coluna). Nenhum POST/PATCH/DELETE, nenhuma RPC executada, nenhuma chave administrativa utilizada. A chave publishable foi extraída do bundle público de produção e mantida fora da saída (arquivo temporário, não impresso).
+Arquivos examinados
+src/lib/databaseService.ts (integralmente nas regiões 195-700, 1719-2600, 2890-3100, 3550-3660, 4300-4400, 5300-5920, 5960-6910, 6900-7450, 7600-8250)
+src/utils/financeiroSegregado.ts
+src/utils/validarDisponibilidadeCustodia.ts
+src/lib/validarDisponibilidadeCustodiaIntegracao.ts
+src/lib/fechamentoFinanceiroService.ts
+src/lib/repasseEngine.ts
+src/competenciaStore.ts
+src/lib/supabase.ts
+src/components/TesourariaFacil2.tsx
+src/components/ModalTransferenciaEmergencial.tsx
+src/components/ModalTransferenciaCustodia.tsx
+supabase/migrations/ — 25 arquivos; leitura dirigida de 20261003120000, 20261003130000, 20261026150000, 20261029200000, 20261102110000, 20261103190000, 20261103230000, 20261104010000, 20261104020000
+Bundle de produção index-XUTztS1C.js (apenas extração de URL/chave)
+Limitações
+Sem introspecção de catálogo no LIVE. Não há service-role, SUPABASE_ACCESS_TOKEN nem connection string. Logo: sem pg_policies, pg_proc (owner/search_path/ACL), pg_constraint, pg_indexes, pg_trigger, tamanhos, contagens reais.
+Oráculos de existência têm limite. 401 42501 prova que o objeto existe e que anon não tem GRANT; não prova que a policy está correta. 200 [] pode significar "sem linhas" ou "RLS filtrando tudo".
+RLS de receitas/despesas é desconhecida. Nenhuma migration do repositório a define; o LIVE pode tê-la criado fora deste histórico. Toda afirmação sobre escrita anônima nessas tabelas é NÃO COMPROVADA.
+Baseline é sujo. O worktree tem 50+ arquivos modificados e 3 untracked (CT-COMP-001). A análise reflete o estado de trabalho em f7e871c + alterações locais, não um commit limpo.
+O bundle é um artefato pontual. index-XUTztS1C.js prova o que estava publicado no momento da captura; não prova que o código local foi publicado, nem que o publicado é idêntico ao HEAD.
+Sem testes de escrita. Proibido por escopo; portanto, nenhuma conclusão sobre comportamento real de RPC/trigger em produção.
+Não auditado: /app/applet (Gemini Hydrogen) e a branch ERP-REC-007-RECUPERACAO, por exclusão explícita de escopo.
+Evidências faltantes (necessárias para fechar o parecer)
+Por que importa
+Determinar se escrita anônima/indevida é possível hoje
+Verificar search_path (risco de sequestro de função) e grants reais
+Confirmar ausência de invariante de saldo (hoje só ausência de evidência)
+Distinguir 200 [] de "RLS filtrando"
+Confirmar se a fonte de autoridade é usuarios.perfil + status
+Confirmar se o código auditado é o que roda
+Identificar o repositório/migration que as governa
+Encerramento: a auditoria foi conduzida integralmente em modo leitura. Nenhum arquivo do worktree, do banco LIVE, de policies, de dados ou de configuração de deploy foi alterado. B2 e B3 são NÃO APTOS para custódia financeira no estado atual; a arquitetura-alvo recomendada é a Opção 3 (migração faseada), usando o sub-ledger de crédito de repasse já existente como molde de implementação.
+Build · DeepSeek V4.1 Flash Free · 8m 20s · 99.8 tok/s

@@ -7,6 +7,7 @@ import {
 import { 
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid 
 } from 'recharts';
+import { useCompetencia } from '../context/CompetenciaContext';
 
 interface DashboardSedeProps {
   receitas: Receita[];
@@ -26,8 +27,11 @@ export default function DashboardSede({
   filiais,
   onNavigateToTesourariaFacil
 }: DashboardSedeProps) {
-  const ativasRec = receitas.filter(r => !r.cancelado);
-  const ativasDesp = despesas.filter(d => !d.cancelado);
+  const { competenciaAtiva } = useCompetencia();
+  const comp = competenciaAtiva || '2026-11';
+
+  const ativasRec = receitas.filter(r => !r.cancelado && (r.data || '').slice(0, 7) === comp);
+  const ativasDesp = despesas.filter(d => !d.cancelado && (d.data || '').slice(0, 7) === comp);
 
   const totalEntradas = ativasRec.reduce((a, b) => a + (b.valor || 0), 0);
   const totalSaidas = ativasDesp.reduce((a, b) => a + (b.valor || 0), 0);
@@ -141,13 +145,13 @@ export default function DashboardSede({
       <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-emerald-500" />
-          Status das Filiais (Competência 2026-09)
+          Status das Filiais (Competência {comp})
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filiais.map(f => {
-            const pr = prestacoes.find(p => p.filialId === f.id && p.mesReferencia === '2026-09');
-            const totalRec = ativasRec.filter(r => r.filialId === f.id && (r.data || '').startsWith('2026-09')).reduce((a, b) => a + b.valor, 0);
+            const pr = prestacoes.find(p => p.filialId === f.id && p.mesReferencia === comp);
+            const totalRec = ativasRec.filter(r => r.filialId === f.id && (r.data || '').startsWith(comp)).reduce((a, b) => a + b.valor, 0);
 
             return (
               <div key={f.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
@@ -159,7 +163,7 @@ export default function DashboardSede({
                     Responsável: {f.responsavel || 'A definir'}
                   </span>
                   <span className="text-[11px] font-extrabold text-blue-600 dark:text-blue-400 mt-1 block">
-                    Receitas Set/2026: R$ {totalRec.toFixed(2)}
+                    Receitas {comp}: R$ {totalRec.toFixed(2)}
                   </span>
                 </div>
 

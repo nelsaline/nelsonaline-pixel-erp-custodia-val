@@ -32,4 +32,41 @@ describe('P0 — Validação de Login e Autenticação para os 7 Perfis Instituc
       }
     });
   });
+
+  it('CRITÉRIO 1 — Estanqueidade de Competência (2026-11): rejeita ou filtra lançamentos de outubro (2026-10) na competência de novembro (2026-11)', async () => {
+    const receitas = await databaseService.getReceitas();
+    const despesas = await databaseService.getDespesas();
+
+    const competenciaAtiva = '2026-11';
+    const receitasNovembro = receitas.filter(r => {
+      const comp = r.competenciaContabil || (r.data ? r.data.substring(0, 7) : '');
+      return comp === competenciaAtiva;
+    });
+
+    const despesasNovembro = despesas.filter(d => {
+      const comp = d.competenciaContabil || (d.data ? d.data.substring(0, 7) : '');
+      return comp === competenciaAtiva;
+    });
+
+    const possuiOutubroRec = receitasNovembro.some(r => r.data.startsWith('2026-10') || r.competenciaContabil === '2026-10');
+    const possuiOutubroDesp = despesasNovembro.some(d => d.data.startsWith('2026-10') || d.competenciaContabil === '2026-10');
+
+    expect(possuiOutubroRec).toBe(false);
+    expect(possuiOutubroDesp).toBe(false);
+  });
+
+  it('CRITÉRIO 1 — Bloqueia inclusão de lançamento com data divergente da competência', async () => {
+    await expect(
+      databaseService.addReceita({
+        filialId: 'SEDE',
+        data: '2026-10-10',
+        categoria: 'Dízimos',
+        descricao: 'Teste outubro em novembro',
+        valor: 100,
+        formaPagamento: 'PIX',
+        competenciaContabil: '2026-11'
+      })
+    ).rejects.toThrow();
+  });
 });
+

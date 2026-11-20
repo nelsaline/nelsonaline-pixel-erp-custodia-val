@@ -1,0 +1,26 @@
+﻿
+FullName                                                                                                              L
+                                                                                                                      e
+                                                                                                                      n
+                                                                                                                      g
+                                                                                                                      t
+                                                                                                                      h
+--------                                                                                                              -
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\DIFF-CHECK.txt                                               0
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\DIFF-R31.txt                                                 9
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\DIFF-STAT.txt                                                4
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\HEAD.txt                                                     5
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\INVENTARIO.txt                                               0
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\STATUS.txt                                                   3
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\lib\databaseService.ts                                   7
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\lib\fechamentoFinanceiroService.ts                       6
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\cust001_094_b3_contrapartida_fail_closed.test.ts   9
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\cust001_094_fechamento_culto_fail_closed.test.ts   2
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\cust001_094_r3_b3_bloqueios.test.ts                2
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\cust001_094_r3_culto_bloqueios.test.ts             8
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\fechamento_culto.test.ts                           0
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\hml_2026_079_consolidacao_repasses_sede.test.ts    1
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\hml_cred_054_remocao_bloqueio_autorizativo.test.ts 4
+C:\Users\nelso\AppData\Local\Temp\CUST001-094-R31-GEMINI\src\tests\helpers\supabaseMockFactory.ts                     8
+
+

@@ -1,0 +1,6 @@
+﻿ src/lib/databaseService.ts                         | 200 ++++++++++++++++-----
+ src/tests/fechamento_culto.test.ts                 |  56 +++++-
+ src/tests/helpers/supabaseMockFactory.ts           |  18 +-
+ ...hml_2026_079_consolidacao_repasses_sede.test.ts |  84 ++++++++-
+ ..._cred_054_remocao_bloqueio_autorizativo.test.ts |  81 +++++++++
+ 5 files changed, 390 insertions(+), 49 deletions(-)

@@ -1,0 +1,250 @@
+| `POLICY_DENIED` | operação não permitida | 403 | Auditar tentativa |
+
+Nenhuma resposta inclui stack, caminho absoluto, hash ou segredo.
+
+---
+
+## 7. Matriz de decisões
+
+Formato: **problema → evidência → requisito → alternativa recomendada → alternativas descartadas → dependências → risco de migração → testes → aprovação → status**.
+
+### D-01 — Autoridade de autenticação
+- **Problema:** coexistência de autenticação local e Supabase Auth.
+- **Evidência:** fluxo canônico no cliente; validação JWT no servidor; convite cria conta Auth (A12/A21).
+- **Requisito:** autenticação oficial única.
+- **Recomendado:** Supabase Auth como autoridade; login local desabilitado fora de dev/test.
+- **Descartado:** manter dois caminhos de autenticação em produção (superfície de ataque e auditoria divergente).
+- **Dependências:** D-02, D-17.
+- **Risco:** indisponibilidade do provedor bloquear acesso — mitigar com break-glass (D-05).
+- **Testes:** R-19, R-20, R-21.
+- **Aprovação:** Responsável técnico + Segurança.
+- **Status:** **DEFINIDO (técnico)**.
+
+### D-02 — Autoridade do perfil institucional
+- **Problema:** `users.json` é espelho local com dados de perfil e hashes.
+- **Evidência:** A1, A3, A24; perfil central já consultado por `auth.uid`.
+- **Requisito:** fonte única de perfil para autorização.
+- **Recomendado:** base central como autoridade; `users.json` somente leitura durante transição, com marcação de legado.
+- **Descartado:** manter `users.json` como autoridade em produção (não compartilhado, não durável, não auditável).
+- **Dependências:** D-01, D-13, D-18.
+- **Risco:** perfis ausentes/duplicados no central → dupla leitura + reconciliação + fail-closed em conflito.
+- **Testes:** R-23, R-24.
+- **Aprovação:** Responsável técnico + Patrocinador institucional.
+- **Status:** **PENDENTE (institucional)** quanto à janela e à migração; requisito técnico definido.
+
+### D-03 — Aprovação e ativação
+- **Problema:** contas padrão nascem ativas; convidadas nascem pendentes (A25).
+- **Evidência:** `ativo: true` no array legado; `ativo=false` no convite.
+- **Requisito:** um único fluxo de ativação, com aprovação.
+- **Recomendado:** todo usuário nasce pendente; ativação por aprovador autorizado; ADMIN/PASTOR com dupla aprovação.
+- **Descartado:** ativação automática por bootstrap.
+- **Dependências:** D-02, D-07.
+- **Risco:** fila de aprovação bloquear operação — definir SLA (pendente).
+- **Testes:** R-13, R-16.
+- **Aprovação:** Patrocinador institucional (quem aprova e em que prazo).
+- **Status:** **PENDENTE (institucional)**.
+
+### D-04 — Suspensão, offboarding e recuperação
+- **Problema:** remoção sem processo de recuperação pode causar perda de acesso legítimo.
+- **Evidência:** A2 (recriação), A25; ausência de runbook.
+- **Requisito:** desativação reversível e auditada.
+- **Recomendado:** `ativo=false` + revogação de sessões + tombstone; reativação/reconvite documentados.
+- **Descartado:** exclusão física imediata.
+- **Dependências:** D-03.
+- **Risco:** bloqueio indevido — janela de reversão e dupla aprovação.
+- **Testes:** R-16, R-25.
+- **Aprovação:** Segurança + Patrocinador.
+- **Status:** **DEFINIDO (técnico)**; política de prazo pendente.
+
+### D-05 — Break-glass
+- **Problema:** necessidade de acesso emergencial sem credencial fixa.
+- **Evidência:** I6; A3.
+- **Requisito:** acesso excepcional auditado.
+- **Recomendado:** segredo selado fora do repositório, dupla custódia, janela curta, rotação após uso, auditoria strict.
+- **Descartado:** conta administrativa compartilhada; senha em documento.
+- **Dependências:** D-01, D-14.
+- **Risco:** uso indevido — dupla custódia + alerta.
+- **Testes:** R-26.
+- **Aprovação:** Segurança + Patrocinador.
+- **Status:** **PENDENTE (institucional)** (custodiantes, periodicidade).
+
+### D-06 — Eliminação de credenciais fixas
+- **Problema:** 12 entradas com senha literal; 8 potencialmente utilizáveis na rota local (D2).
+- **Evidência:** A3; D2.
+- **Requisito:** nenhuma credencial conhecida em código/repositório.
+- **Recomendado:** sequência da Seção A.5 (inventário → reset → comunicação → remoção → verificação).
+- **Descartado:** remoção abrupta (lockout).
+- **Dependências:** D-03, D-04.
+- **Risco:** usuários legítimos bloqueados — período de transição com suporte.
+- **Testes:** R-16, R-17.
+- **Aprovação:** Patrocinador + Operações.
+- **Status:** **DEFINIDO (técnico)**; janela/comunicação **PENDENTE**.
+
+### D-07 — Provisionamento e anti-recriação
+- **Problema:** bootstrap recria contas removidas.
+- **Evidência:** A2; S1.
+- **Requisito:** criação apenas explícita.
+- **Recomendado:** marcador `PROVISIONED` independente do store; setup one-time; remoção autoritativa.
+- **Descartado:** lista fixa no código; “ausente ⇒ criar”.
+- **Dependências:** D-02.
+- **Risco:** ficar sem administrador no primeiro deploy — procedimento de setup testado.
+- **Testes:** R-08, R-09, R-13.
+- **Aprovação:** Responsável técnico.
+- **Status:** **DEFINIDO (técnico)**.
+
+### D-08 — Política de hash
+- **Problema:** re-hash de esquema desconhecido.
+- **Evidência:** A22; D9.
+- **Requisito:** nunca hashear hash; migração segura.
+- **Recomendado:** whitelist + `hashScheme` + re-hash da senha no login bem-sucedido; desconhecido → reset.
+- **Descartado:** detecção por prefixo apenas.
+- **Dependências:** D-01.
+- **Risco:** lockout em massa — inventário prévio e rollback.
+- **Testes:** R-17, R-18.
+- **Aprovação:** Segurança.
+- **Status:** **DEFINIDO (técnico)**; custo/rounds **PENDENTE (medição)**.
+
+### D-09 — Estados e fail-closed do store de usuários
+- **Problema:** fallback `[]` destrutivo; `existsSync` fora do `try`.
+- **Evidência:** A1, A9; D3, D4.
+- **Requisito:** I1/I2; sem escrita em erro.
+- **Recomendado:** máquina de estados da Seção B.1 + validação antes de qualquer acesso.
+- **Descartado:** catch genérico retornando fallback.
+- **Dependências:** D-07.
+- **Risco:** indisponibilidade de login durante corrupção — aceitável (fail-closed) com runbook.
+- **Testes:** R-01–R-07.
+- **Aprovação:** Responsável técnico + Segurança.
+- **Status:** **DEFINIDO (técnico)**.
+
+### D-10 — Escrita atômica e LKG
+- **Problema:** `writeFileSync` truncante; sem backup.
+- **Evidência:** A5, A26; D4.
+- **Requisito:** escrita verificável e recuperável.
+- **Recomendado:** temp + fsync + rename + verificação + LKG com checksum.
+- **Descartado:** escrita direta no destino; backup manual informal.
+- **Dependências:** D-09, D-11.
+- **Risco:** `rename`/`fsync` não portátil (Windows/serverless) — degradar com registro explícito, não fingir garantia.
+- **Testes:** R-10, R-11, R-12.
+- **Aprovação:** Responsável técnico.
+- **Status:** **DEFINIDO (técnico)**.
+
+### D-11 — Backup, RPO e RTO
+- **Problema:** ausência de backup/LKG comprovável.
+- **Evidência:** A26.
+- **Requisito:** recuperação com perda e tempo declarados.
+- **Recomendado:** backup versionado + restore drill; RPO/RTO definidos pelo negócio.
+- **Descartado:** presumir RPO/RTO.
+- **Dependências:** D-10, D-18.
+- **Risco:** perda além do aceito — decisão institucional.
+- **Testes:** R-27.
+- **Aprovação:** Patrocinador + Operações.
+- **Status:** **PENDENTE (institucional)**.
+
+### D-12 — Modelo de auditoria append-only
+- **Problema:** reescrita integral e fallback destrutivo.
+- **Evidência:** A7, A20; D7.
+- **Requisito:** I4; histórico imutável.
+- **Recomendado:** abstração de fluxo append-only com segmentos e índice.
+- **Descartado:** documento JSON reescrito a cada evento.
+- **Dependências:** D-13, D-15.
+- **Risco:** migração de histórico — dupla leitura e verificação de contagem/hash.
+- **Testes:** R-12, R-14, R-22.
+- **Aprovação:** Responsável técnico + Segurança.
+- **Status:** **DEFINIDO (técnico)**; tecnologia **PENDENTE (medição)**.
+
+### D-13 — Serialização multi-instância
+- **Problema:** RMW sem coordenação entre instâncias.
+- **Evidência:** A6; D1.
+- **Requisito:** ordem total e ausência de lost update.
+- **Recomendado:** escritor único ou store transacional com sequência/ETag; idempotência.
+- **Descartado:** lock de arquivo local; “event loop resolve”.
+- **Dependências:** D-12, D-18.
+- **Risco:** conflito/latência — medição prévia.
+- **Testes:** R-14.
+- **Aprovação:** Responsável técnico + Operações.
+- **Status:** **DEFINIDO (requisito)**; mecanismo **PENDENTE (medição)**.
+
+### D-14 — Criticidade strict/best-effort
+- **Problema:** 29/32 chamadas ignoram falha de auditoria (D8).
+- **Evidência:** A21.
+- **Requisito:** I5.
+- **Recomendado:** lista mínima da Seção C.4 + declaração obrigatória por chamada + CI.
+- **Descartado:** auditoria uniformemente best-effort.
+- **Dependências:** D-12.
+- **Risco:** indisponibilidade por auditoria — outbox e retry.
+- **Testes:** R-12, R-13.
+- **Aprovação:** Segurança + Patrocinador (ampliação da lista).
+- **Status:** **DEFINIDO (mínimo técnico)**; lista completa **PENDENTE (institucional)**.
+
+### D-15 — Retenção, rotação e arquivamento
+- **Problema:** crescimento ilimitado e listagem integral (A20).
+- **Evidência:** A20; D7.
+- **Requisito:** retenção definida e consulta paginada.
+- **Recomendado:** segmentação + arquivamento + cursor.
+- **Descartado:** expurgo por falha de leitura; retorno integral.
+- **Dependências:** D-12.
+- **Risco:** perda por expurgo incorreto — política + auditoria.
+- **Testes:** R-22.
+- **Aprovação:** Patrocinador + Jurídico (se aplicável).
+- **Status:** **PENDENTE (institucional)** quanto aos prazos.
+
+### D-16 — Detecção monotônica de produção
+- **Problema:** hostname local relaxa sinais de plataforma (D3/ordem); hipótese de bypass (A14).
+- **Evidência:** A13, A14, A15.
+- **Requisito:** I3.
+- **Recomendado:** regra da Seção D.1; cabeçalho nunca relaxa.
+- **Descartado:** precedência atual (host local antes de `VERCEL_ENV`/`NODE_ENV`).
+- **Dependências:** D-17.
+- **Risco:** dev local com `NODE_ENV=production` passa a ser tratado como produção — resolver com `APP_ENV` explícito.
+- **Testes:** R-19, R-20, R-21.
+- **Aprovação:** Segurança.
+- **Status:** **DEFINIDO (técnico)**.
+
+### D-17 — Configuração de ambientes
+- **Problema:** `APP_ENV` ausente e `viteMode`/`viteProd` inertes no servidor (A15).
+- **Evidência:** A15; D6.
+- **Requisito:** configuração explícita e verificável.
+- **Recomendado:** `APP_ENV` obrigatório por ambiente; asserção de startup; snapshot sem segredos.
+- **Descartado:** inferir produção apenas por hostname.
+- **Dependências:** D-16, D-18.
+- **Risco:** deploy com configuração copiada — validação no startup.
+- **Testes:** R-21.
+- **Aprovação:** Operações.
+- **Status:** **DEFINIDO (técnico)**; execução da configuração **PENDENTE**.
+
+### D-18 — Persistência compartilhada em serverless
+- **Problema:** filesystem local não é compartilhado nem durável.
+- **Evidência:** A16; D6.
+- **Requisito:** I10.
+- **Recomendado:** store compartilhado durável; `data/` apenas dev/test.
+- **Descartado:** `/tmp` como store; SQLite local em multi-instância.
+- **Dependências:** D-02, D-13.
+- **Risco:** latência/custo — medição prévia.
+- **Testes:** R-14, R-23.
+- **Aprovação:** Responsável técnico + Operações.
+- **Status:** **DEFINIDO (requisito)**; tecnologia **PENDENTE (medição)**.
+
+### D-19 — Health real
+- **Problema:** indicadores fixos ocultam corrupção (A27).
+- **Evidência:** A27.
+- **Requisito:** I9.
+- **Recomendado:** health da Seção E.4.
+- **Descartado:** `status: online` fixo.
+- **Dependências:** D-09, D-12.
+- **Risco:** falso positivo/negativo — testes de injeção.
+- **Testes:** R-28.
+- **Aprovação:** Operações.
+- **Status:** **DEFINIDO (técnico)**.
+
+### D-20 — Isolamento preview/homologação/produção
+- **Problema:** risco de preview usar dados/credenciais de produção.
+- **Evidência:** A16, A17; D6.
+- **Requisito:** isolamento por ambiente.
+- **Recomendado:** projetos/schemas/buckets e chaves distintos; `APP_ENV` por ambiente.
+- **Descartado:** projeto único com filtro lógico.
+- **Dependências:** D-17, D-18.
+- **Risco:** vazamento entre ambientes — auditoria de configuração.
+- **Testes:** R-21, R-29.
+- **Aprovação:** Segurança + Operações.
+- **Status:** **DEFINIDO (requisito)**; topologia **PENDENTE**.
+

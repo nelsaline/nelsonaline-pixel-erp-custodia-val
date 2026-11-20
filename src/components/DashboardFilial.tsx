@@ -1,6 +1,7 @@
 import React from 'react';
 import { Filial, Receita, Despesa, ContaPagar, PrestacaoContas, Patrimonio } from '../types';
 import { Building2, TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
+import { useCompetencia } from '../context/CompetenciaContext';
 
 interface DashboardFilialProps {
   filial: Filial;
@@ -18,8 +19,11 @@ export default function DashboardFilial({
   contasPagar,
   prestacoes
 }: DashboardFilialProps) {
-  const ativasRec = receitas.filter(r => !r.cancelado && r.filialId === filial.id);
-  const ativasDesp = despesas.filter(d => !d.cancelado && d.filialId === filial.id);
+  const { competenciaAtiva } = useCompetencia();
+  const comp = competenciaAtiva || '2026-11';
+
+  const ativasRec = receitas.filter(r => !r.cancelado && r.filialId === filial.id && (r.data || '').slice(0, 7) === comp);
+  const ativasDesp = despesas.filter(d => !d.cancelado && d.filialId === filial.id && (d.data || '').slice(0, 7) === comp);
 
   const totalRec = ativasRec.reduce((a, b) => a + (b.valor || 0), 0);
   const totalDesp = ativasDesp.reduce((a, b) => a + (b.valor || 0), 0);
@@ -31,7 +35,7 @@ export default function DashboardFilial({
         <div>
           <h1 className="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
             <Building2 className="h-6 w-6 text-indigo-500" />
-            {filial.name}
+            {filial.name} — Competência {comp}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Painel Financeiro Local da Congregação

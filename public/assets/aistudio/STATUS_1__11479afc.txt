@@ -1,0 +1,10 @@
+﻿ M data/auditoria_logs.json
+ M src/lib/databaseService.ts
+ M src/tests/fechamento_culto.test.ts
+ M src/tests/helpers/supabaseMockFactory.ts
+ M src/tests/hml_2026_079_consolidacao_repasses_sede.test.ts
+ M src/tests/hml_cred_054_remocao_bloqueio_autorizativo.test.ts
+?? src/tests/cust001_094_b3_contrapartida_fail_closed.test.ts
+?? src/tests/cust001_094_fechamento_culto_fail_closed.test.ts
+?? src/tests/cust001_094_r3_b3_bloqueios.test.ts
+?? src/tests/cust001_094_r3_culto_bloqueios.test.ts

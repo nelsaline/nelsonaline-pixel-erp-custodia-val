@@ -205,7 +205,14 @@ export const databaseService = {
         throw new Error('Acesso negado: operação restrita à própria congregação.');
       }
     }
-    const mes = (rec.data || '').slice(0, 7);
+    if (!rec.data || !/^\d{4}-\d{2}-\d{2}$/.test(rec.data)) {
+      throw new Error('Data inválida: formato YYYY-MM-DD obrigatório.');
+    }
+    const compRec = (rec as any).competenciaContabil;
+    if (compRec && compRec !== rec.data.slice(0, 7)) {
+      throw new Error(`Competência contábil (${compRec}) diverge da data do lançamento (${rec.data.slice(0, 7)}).`);
+    }
+    const mes = rec.data.slice(0, 7);
     const [closed, prestacoes] = await Promise.all([
       this.getPeriodosEncerrados(rec.filialId),
       this.getPrestacoes()
@@ -431,7 +438,14 @@ export const databaseService = {
       );
     }
 
-    const mes = (desp.data || '').slice(0, 7);
+    if (!desp.data || !/^\d{4}-\d{2}-\d{2}$/.test(desp.data)) {
+      throw new Error('Data inválida: formato YYYY-MM-DD obrigatório.');
+    }
+    const compDesp = (desp as any).competenciaContabil;
+    if (compDesp && compDesp !== desp.data.slice(0, 7)) {
+      throw new Error(`Competência contábil (${compDesp}) diverge da data da despesa (${desp.data.slice(0, 7)}).`);
+    }
+    const mes = desp.data.slice(0, 7);
     const [list, aberturas, prestacoes, closed, receitas, transferencias] = await Promise.all([
       this.getDespesas(),
       this.getAberturas(),
