@@ -4578,5 +4578,125 @@
     "ip": "127.0.0.1",
     "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
     "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "b0c65af7-e296-456d-a390-99d3ff3e7c00",
+    "data": "2026-11-25",
+    "hora": "00:11:01",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (u_uid_falsificado != u_sede_tes) em rec_ssot_f9ea529318c0 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "b3d29823-db38-4b26-8a8d-35d1e82a447f",
+    "data": "2026-11-25",
+    "hora": "00:11:01",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (PASTOR != TESOUREIRO) em rec_ssot_39027090dca8 (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "323c70ee-bd0c-4e5a-abe2-2ed6560871cd",
+    "data": "2026-11-25",
+    "hora": "00:11:01",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_96d69d52a88e (Outras Entradas R$ 200.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "c22b6244-ec93-417e-b6d1-7c6ade355f30",
+    "data": "2026-11-25",
+    "hora": "00:11:02",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 200.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "e2050405-03f9-4ec8-ad64-f482b12487c2",
+    "data": "2026-11-25",
+    "hora": "00:11:02",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND DEVOLUÇÃO] FILIAL_10/2026-09 devolvida e persistida no SSOT por olhosdelincese@gmail.com (DIRIGENTE_LOCAL). Motivo: Anexar recibo faltante",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "5da88bca-97dd-48c3-9c4c-28b7cd0a6033",
+    "data": "2026-11-25",
+    "hora": "00:11:04",
+    "usuario": "admin.ti@adbras.org.br",
+    "role": "ADMIN",
+    "ip": "127.0.0.1",
+    "acao": "[EVENT:INVITATION_CREATED] Convite institucional emitido com sucesso para novo.membro@adbras.org.br (Função: TESOUREIRO, Filial: FILIAL_10, AuthUID: uid-u3eggo, Amb: HML)",
+    "filial_id": "SEDE"
+  },
+  {
+    "id": "f698f1f8-47d7-454f-b996-abf0b7f417c6",
+    "data": "2026-11-25",
+    "hora": "00:11:05",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em rec_ssot_17ec57060098 (Outras Entradas R$ 250.00).",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "2090b8ba-34f7-421b-8672-c8eaf6a5f40d",
+    "data": "2026-11-25",
+    "hora": "00:11:05",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita rec_ssot_a44ca8cc4802 (Outras Entradas R$ 250.00) isentada por Tesouraria Sede AD Brás PB (u_sede_tes / TESOUREIRO). Doc: Ata nº 2026/11 | Motivo: Convênio assistencial homologado",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "7ddfd628-bcc9-47fd-87ec-20c662afc8f2",
+    "data": "2026-11-25",
+    "hora": "00:11:05",
+    "usuario": "adbrasparaibatesourariasede@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND RECEITA] Lançamento de receita R$ 250.00 em FILIAL_10 (2026-11-11) persistido no SSOT por adbrasparaibatesourariasede@gmail.com.",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "8e468000-f28b-4d80-9456-63cbc4a7a13a",
+    "data": "2026-11-25",
+    "hora": "00:11:05",
+    "usuario": "tesouraria2.sede@adbras.org.br",
+    "role": "SEGUNDO_TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[BACKEND HOMOLOGAÇÃO] FILIAL_10/2026-11 autorizada e persistida no SSOT por tesouraria2.sede@adbras.org.br (SEGUNDO_TESOUREIRO). Hash: SSOT-EB89ABE0546839C0",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "4419f9c7-3644-48b9-b4f1-93fb0b366658",
+    "data": "2026-11-25",
+    "hora": "00:11:07",
+    "usuario": "alineroberta1975@gmail.com",
+    "role": "TESOUREIRO",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para alineroberta1975@gmail.com (TESOUREIRO). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
+  },
+  {
+    "id": "046608e9-0d1d-4590-8ad7-083313d32800",
+    "data": "2026-11-25",
+    "hora": "00:11:07",
+    "usuario": "olhosdelincese@gmail.com",
+    "role": "DIRIGENTE_LOCAL",
+    "ip": "127.0.0.1",
+    "acao": "[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para olhosdelincese@gmail.com (DIRIGENTE_LOCAL). [Dispositivo: node]",
+    "filial_id": "FILIAL_10"
   }
 ]
