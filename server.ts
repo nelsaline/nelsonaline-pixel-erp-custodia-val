@@ -11,6 +11,27 @@ import cors from "cors";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
+import { detectProductionEnvironment } from "./shared/environment";
+
+/**
+ * Mesma matriz de decisão do frontend (OS-REC-058). No servidor não há
+ * `import.meta.env`; usamos NODE_ENV/VERCEL_ENV/APP_ENV e o host da requisição,
+ * de modo que domínios personalizados também sejam tratados como produção.
+ */
+function isProductionRuntime(req?: { hostname?: string; headers?: any }) {
+  const forwardedHost = req?.headers?.["x-forwarded-host"];
+  const hostHeader = forwardedHost || req?.headers?.host;
+  const hostname =
+    req?.hostname ||
+    (typeof hostHeader === "string" ? hostHeader.split(",")[0].trim().split(":")[0] : undefined);
+
+  return detectProductionEnvironment({
+    hostname,
+    nodeEnv: process.env.NODE_ENV,
+    vercelEnv: process.env.VERCEL_ENV,
+    appEnv: process.env.APP_ENV || process.env.VITE_APP_ENV,
+  });
+}
 function getSupabaseAdmin() {
   const rawSupabaseUrl = process.env.VITE_SUPABASE_URL || "";
   const supabaseUrl = rawSupabaseUrl
@@ -39,30 +60,13 @@ function setSupabaseAdmin(client) {
   supabaseAdmin = client;
 }
 __name(setSupabaseAdmin, "setSupabaseAdmin");
-function getActiveAdminClient() {
-  return supabaseAdmin || getSupabaseAdmin();
-}
-__name(getActiveAdminClient, "getActiveAdminClient");
-function isContingencyMode() {
-  return !getActiveAdminClient();
-}
-__name(isContingencyMode, "isContingencyMode");
-function sendContingencyBlocked(res, operation) {
-  return res.status(503).json({
-    error: `Operação institucional bloqueada (fail-closed): servidor em modo de contingência sem persistência central SSOT (SUPABASE_SERVICE_ROLE_KEY ausente). Operação: ${operation}.`,
-    contingencyMode: true,
-    ssotPersisted: false,
-    operation,
-  });
-}
-__name(sendContingencyBlocked, "sendContingencyBlocked");
 if (supabaseAdmin) {
   console.log(
     "🔌 SUPABASE ADMIN: Conectado com sucesso à API administrativa do Supabase Auth.",
   );
 } else {
   console.warn(
-    "⚠️ SUPABASE ADMIN: SUPABASE_SERVICE_ROLE_KEY não configurada ou inválida. Servidor em MODO DE CONTINGÊNCIA (operações institucionais de governança e financeiro operarão em modo fail-closed).",
+    "⚠️ SUPABASE ADMIN: SUPABASE_SERVICE_ROLE_KEY não configurada ou inválida. Operações administrativas dependentes do Supabase devem falhar de forma segura; autenticação local não é permitida em produção.",
   );
 }
 const app = express();
@@ -255,76 +259,16 @@ const DEFAULT_USERS = [
     password: "Password@2026",
     ativo: true,
   },
-  {
-    id: "u_nelson",
-    email: "nelson.aline@gmail.com",
-    name: "Nelson - Admin Geral",
-    role: "ADMIN",
-    filialId: "SEDE",
-    password: "AdBras@2026",
-    ativo: true,
-  },
-  {
-    id: "u_sede_tes",
-    email: "adbrasparaibatesourariasede@gmail.com",
-    name: "Tesouraria Sede AD Brás PB",
-    role: "TESOUREIRO",
-    filialId: "SEDE",
-    password: "AdBras@2026",
-    ativo: true,
-  },
-  {
-    id: "u_sede_tes2",
-    email: "tesouraria2.sede@adbras.org.br",
-    name: "2º Tesoureiro Sede AD Brás PB",
-    role: "SEGUNDO_TESOUREIRO",
-    filialId: "SEDE",
-    password: "AdBras@2026",
-    ativo: true,
-  },
-  {
-    id: "u_aline_f10",
-    email: "alineroberta1975@gmail.com",
-    name: "Aline Roberta - Tesoureira Nova República",
-    role: "TESOUREIRO",
-    filialId: "FILIAL_10",
-    password: "AdBras@2026",
-    ativo: true,
-  },
-  {
-    id: "u_f10_tes2",
-    email: "tesoureiro2.f10@adbras.org.br",
-    name: "2º Tesoureiro Nova República",
-    role: "SEGUNDO_TESOUREIRO",
-    filialId: "FILIAL_10",
-    password: "AdBras@2026",
-    ativo: true,
-  },
-  {
-    id: "u_olhos_f10",
-    email: "olhosdelincese@gmail.com",
-    name: "Dirigente Local - Nova República",
-    role: "DIRIGENTE_LOCAL",
-    filialId: "FILIAL_10",
-    password: "AdBras@2026",
-    ativo: true,
-  },
 ];
 const users = readJSON(USERS_FILE, []);
 let usersModified = false;
 const existingEmails = new Set(users.map((u) => u.email.toLowerCase()));
-const isProdEnv =
-  process.env.NODE_ENV === "production" ||
-  process.env.VERCEL_ENV === "production" ||
-  process.env.APP_ENV === "PROD";
-if (!isProdEnv) {
-  DEFAULT_USERS.forEach((defaultUser) => {
-    if (!existingEmails.has(defaultUser.email.toLowerCase())) {
-      users.push({ ...defaultUser });
-      usersModified = true;
-    }
-  });
-}
+DEFAULT_USERS.forEach((defaultUser) => {
+  if (!existingEmails.has(defaultUser.email.toLowerCase())) {
+    users.push({ ...defaultUser });
+    usersModified = true;
+  }
+});
 users.forEach((u) => {
   if (
     u.password &&
@@ -455,13 +399,10 @@ app.get("/api/health", (req, res) => {
   }
   const end = performance.now();
   const latency = Math.round(end - start);
-  const ssotActive = !isContingencyMode();
   res.json({
-    status: ssotActive ? "online" : "contingency",
+    status: "online",
     database: databaseStatus,
-    supabase: ssotActive ? "online" : "contingency_fail_closed",
-    ssotConfigured: ssotActive,
-    contingencyMode: !ssotActive,
+    supabase: "online",
     version: "1.1",
     build: "2026.07.16",
     latency: latency || 1,
@@ -471,6 +412,11 @@ app.get("/api/health", (req, res) => {
   });
 });
 app.post("/api/auth/login", loginRateLimiter, (req, res) => {
+  if (isProductionRuntime(req)) {
+    return res.status(503).json({
+      error: "Autenticação local desabilitada em produção. Configure e valide a autenticação canônica antes de habilitar o acesso.",
+    });
+  }
   const { email, password } = req.body;
   const ip = getClientIP(req);
   const userAgent = req.headers["user-agent"] || "";
@@ -524,30 +470,20 @@ app.post("/api/auth/login", loginRateLimiter, (req, res) => {
   }
   resetFailedAttempts(ip, cleanEmail);
   if (matchedUser.role === "ADMIN" || matchedUser.role === "PASTOR") {
-    const tempToken = crypto.randomBytes(32).toString("hex");
-    const secureCode = String(crypto.randomInt(1e5, 1e6));
-    active2faSessions[tempToken] = {
-      email: cleanEmail,
-      code: secureCode,
-      expiresAt: Date.now() + 5 * 60 * 1e3,
-      tempToken,
-    };
+    // Fail-closed: este endpoint local não possui provedor real de segundo fator
+    // (envio por e-mail/SMS/TOTP). Não gerar código, não devolver `simulatedCode`
+    // e não criar sessão 2FA simulada. Acesso privilegiado exige Supabase Auth.
     appendAuditLog(
       cleanEmail,
       matchedUser.role,
       matchedUser.filialId,
-      `Desafio de autentica\xE7\xE3o em dois fatores (2FA) disparado`,
+      `Acesso privilegiado negado: autentica\xE7\xE3o local n\xE3o possui provedor de segundo fator comprovado`,
       ip,
       userAgent,
     );
-    console.log(`
-\u{1F512} [ADBRAS-SECURITY-2FA]: C\xF3digo de Verifica\xE7\xE3o gerado para ${cleanEmail}: ${secureCode}
-`);
-    return res.json({
-      status: "2fa_required",
-      tempToken,
-      simulatedCode: secureCode,
-      contingencyMode: isContingencyMode(),
+    return res.status(503).json({
+      error:
+        "Autenticação privilegiada bloqueada: este endpoint não possui provedor real de segundo fator. Utilize a autenticação canônica (Supabase Auth).",
     });
   }
   appendAuditLog(
@@ -560,9 +496,6 @@ app.post("/api/auth/login", loginRateLimiter, (req, res) => {
   );
   res.json({
     status: "success",
-    contingencyMode: isContingencyMode(),
-    authSource: isContingencyMode() ? "local_contingency" : "local_directory",
-    institutionalSsotSession: false,
     user: {
       id: matchedUser.id,
       name: matchedUser.name,
@@ -574,6 +507,11 @@ app.post("/api/auth/login", loginRateLimiter, (req, res) => {
   });
 });
 app.post("/api/auth/verify-2fa", (req, res) => {
+  if (isProductionRuntime(req)) {
+    return res.status(503).json({
+      error: "Verificação 2FA local desabilitada em produção. Utilize a autenticação canônica (Supabase Auth).",
+    });
+  }
   const { tempToken, code } = req.body;
   const ip = getClientIP(req);
   const userAgent = req.headers["user-agent"] || "";
@@ -601,7 +539,7 @@ app.post("/api/auth/verify-2fa", (req, res) => {
       session.email,
       "ADMIN/PASTOR",
       "SEDE",
-      `Falha no 2FA: C\xF3digo informado inv\xE1lido (${code})`,
+      `Falha no 2FA: C\xF3digo informado inv\xE1lido (valor omitido por seguran\xE7a)`,
       ip,
       userAgent,
     );
@@ -625,9 +563,6 @@ app.post("/api/auth/verify-2fa", (req, res) => {
   );
   res.json({
     status: "success",
-    contingencyMode: isContingencyMode(),
-    authSource: isContingencyMode() ? "local_contingency" : "local_directory",
-    institutionalSsotSession: false,
     user: {
       id: matchedUser.id,
       name: matchedUser.name,
@@ -635,69 +570,6 @@ app.post("/api/auth/verify-2fa", (req, res) => {
       role: matchedUser.role,
       filialId: matchedUser.filialId,
       ativo: matchedUser.ativo,
-    },
-  });
-});
-const PREVIEW_SANDBOX_ALLOWLIST = new Set([
-  "nelson.aline@gmail.com",
-  "marcos.presidente@igreja.org",
-  "tesoureiro.sede@adbras.org.br",
-  "adbrasparaibatesourariasede@gmail.com",
-  "tesouraria2.sede@adbras.org.br",
-  "alineroberta1975@gmail.com",
-  "tesoureiro2.f10@adbras.org.br",
-  "olhosdelincese@gmail.com",
-]);
-app.post("/api/auth/preview-sandbox-login", (req, res) => {
-  const isProdRuntime =
-    process.env.NODE_ENV === "production" ||
-    process.env.VERCEL_ENV === "production" ||
-    process.env.APP_ENV === "PROD";
-  if (isProdRuntime) {
-    return res.status(403).json({
-      error: "Acesso negado: seleção rápida de perfil de teste é proibida em ambiente de produção.",
-    });
-  }
-  const cleanEmail = String(req.body?.email || "").trim().toLowerCase();
-  if (!cleanEmail || !PREVIEW_SANDBOX_ALLOWLIST.has(cleanEmail)) {
-    return res.status(403).json({
-      error: "Identidade não autorizada para autenticação sandbox de preview.",
-    });
-  }
-  const ip = getClientIP(req);
-  const userAgent = req.headers["user-agent"] || "";
-  const users2 = readJSON(USERS_FILE, []);
-  const matchedUser =
-    users2.find((u) => u.email?.toLowerCase() === cleanEmail) ||
-    DEFAULT_USERS.find((u) => u.email.toLowerCase() === cleanEmail);
-  if (!matchedUser) {
-    return res.status(404).json({ error: "Perfil de teste não localizado." });
-  }
-  if (matchedUser.ativo === false) {
-    return res.status(403).json({
-      error: "Esta conta de teste está INATIVA.",
-    });
-  }
-  appendAuditLog(
-    matchedUser.email,
-    matchedUser.role,
-    matchedUser.filialId,
-    `[PREVIEW SANDBOX LOGIN] Sessão de demonstração local iniciada para ${matchedUser.email} (${matchedUser.role}).`,
-    ip,
-    userAgent,
-  );
-  return res.json({
-    status: "success",
-    contingencyMode: isContingencyMode(),
-    authSource: "preview_sandbox",
-    institutionalSsotSession: false,
-    user: {
-      id: matchedUser.id,
-      name: matchedUser.name,
-      email: matchedUser.email,
-      role: matchedUser.role,
-      filialId: matchedUser.filialId,
-      ativo: matchedUser.ativo !== false,
     },
   });
 });
@@ -719,6 +591,23 @@ async function authenticateRequest(req) {
     if (error || !user || !user.email) {
       return null;
     }
+    // A sessão JWT isolada não basta para comprovar que o acesso segue ativo:
+    // consultar o estado atual no Auth Admin, quando a API estiver disponível.
+    let authStatusUser = user;
+    const getUserById = adminClient.auth?.admin?.getUserById;
+    if (typeof getUserById === "function") {
+      const { data: statusData, error: statusError } = await getUserById(user.id);
+      if (statusError || !statusData?.user || statusData.user.id !== user.id) {
+        console.warn(`[SECURITY] Não foi possível confirmar status atual no Auth Admin: ${user.id}`);
+        return null;
+      }
+      authStatusUser = statusData.user;
+    }
+    const bannedUntil = authStatusUser.banned_until ? Date.parse(authStatusUser.banned_until) : Number.NaN;
+    if (Number.isFinite(bannedUntil) && bannedUntil > Date.now()) {
+      console.warn(`[SECURITY] Usuário Auth temporariamente banido: ${user.id}`);
+      return null;
+    }
     const cleanEmail = user.email.toLowerCase().trim();
     let canonicalProfile = null;
     try {
@@ -726,15 +615,12 @@ async function authenticateRequest(req) {
         const fromUsuarios = adminClient.from("usuarios");
         if (fromUsuarios && typeof fromUsuarios.select === "function") {
           const selectBuilder = fromUsuarios.select(
-            "id, uid, nome, email, perfil, igreja_id, ativo",
+            "id, uid, nome, email, perfil, igreja_id",
           );
           let query = null;
-          if (typeof selectBuilder.or === "function") {
-            query = selectBuilder.or(
-              `uid.eq.${user.id},id.eq.${user.id},email.ilike.${cleanEmail}`,
-            );
-          } else if (typeof selectBuilder.eq === "function") {
-            query = selectBuilder.eq("email", cleanEmail);
+          if (typeof selectBuilder.eq === "function" && user.id) {
+            // Identidade canônica: somente o UID do Supabase Auth pode vincular o perfil.
+            query = selectBuilder.eq("uid", user.id);
           }
           let queryRes = null;
           if (query) {
@@ -762,7 +648,7 @@ async function authenticateRequest(req) {
           if (rows.length === 1) {
             const dbUser = rows[0];
             const cleanDbEmail = (dbUser.email || "").toLowerCase().trim();
-            const dbUid = dbUser.uid || dbUser.id;
+            const dbUid = dbUser.uid;
 
             // Validação estrita de vínculo institucional canônico:
             // 1. O e-mail DEVE coincidir estritamente
@@ -778,9 +664,13 @@ async function authenticateRequest(req) {
               );
               return null;
             }
+            // Aceitar todos os perfis institucionais definidos no contrato UserRole.
+            // Isso autentica a identidade; cada endpoint continua aplicando sua própria alçada.
             const ALLOWED_SYSTEM_ROLES = [
               "ADMIN",
+              "ADMIN_GERAL",
               "PASTOR",
+              "PRESIDENTE",
               "TESOUREIRO",
               "SEGUNDO_TESOUREIRO",
               "DIRIGENTE_LOCAL",
@@ -799,15 +689,15 @@ async function authenticateRequest(req) {
                 ? "SEDE"
                 : dbUser.igreja_id || "SEDE";
             canonicalProfile = {
-              id: dbUser.uid || dbUser.id || user.id,
+              id: dbUser.uid,
               email: dbUser.email || cleanEmail,
               name: dbUser.nome || cleanEmail,
               role: dbUser.perfil,
               filialId: filialNorm,
-              ativo:
-                dbUser.ativo !== void 0 && dbUser.ativo !== null
-                  ? dbUser.ativo !== false
-                  : true,
+              // Não selecionar ativo: a coluna não existe no schema LIVE comprovado.
+              // Se um ambiente compatível devolver o campo, respeitar explicitamente ativo=false.
+              // Sem o campo, o status operacional é confirmado pelo bloqueio do Supabase Auth.
+              ativo: dbUser.ativo !== false,
             };
           }
         }
@@ -833,16 +723,6 @@ async function authenticateRequest(req) {
 }
 __name(authenticateRequest, "authenticateRequest");
 app.get("/api/invitations", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res
-      .status(401)
-      .json({ error: "Token de autorização ausente ou mal formatado." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "invitations/list");
-  }
   const requester = await authenticateRequest(req);
   if (
     !requester ||
@@ -855,7 +735,10 @@ app.get("/api/invitations", async (req, res) => {
           "N\xE3o autorizado. Acesso restrito a administradores ou pastores.",
       });
   }
-  const { data, error } = await adminClient
+  if (!supabaseAdmin) {
+    return res.status(500).json({ error: "Banco central n\xE3o configurado." });
+  }
+  const { data, error } = await supabaseAdmin
     .from("convites_institucionais")
     .select("*")
     .order("criado_em", { ascending: false });
@@ -864,7 +747,17 @@ app.get("/api/invitations", async (req, res) => {
       .status(500)
       .json({ error: `Falha ao consultar convites: ${error.message}` });
   }
-  res.json({ status: "success", ssotPersisted: true, contingencyMode: false, invitations: data || [] });
+  const normalizeUnit = (value) =>
+    value === "FILIAL_SEDE" || value === "SEDE" ? "SEDE" : value || null;
+  // PASTOR só consulta convites da própria unidade, conforme a alçada de emissão.
+  const visibleInvitations =
+    requester.role === "ADMIN"
+      ? data || []
+      : (data || []).filter(
+          (invite) =>
+            normalizeUnit(invite.filial_id) === normalizeUnit(requester.filialId),
+        );
+  res.json({ status: "success", invitations: visibleInvitations });
 });
 async function findAuthUserByEmail(email) {
   if (!supabaseAdmin)
@@ -904,16 +797,6 @@ async function findAuthUserByEmail(email) {
 }
 __name(findAuthUserByEmail, "findAuthUserByEmail");
 app.post("/api/invitations/create", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({
-      error: "Token de autorização ausente ou sessão inválida.",
-    });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "invitations/create");
-  }
   const requester = await authenticateRequest(req);
   const ip = getClientIP(req);
   if (!requester) {
@@ -938,6 +821,17 @@ app.post("/api/invitations/create", async (req, res) => {
       error: "Parâmetros incompletos para geração de convite.",
     });
   }
+  const allowedInvitationRoles = new Set([
+    "ADMIN",
+    "PASTOR",
+    "TESOUREIRO",
+    "SEGUNDO_TESOUREIRO",
+    "DIRIGENTE_LOCAL",
+  ]);
+  if (!allowedInvitationRoles.has(role)) {
+    return res.status(400).json({ error: "Perfil de convite inválido ou não suportado." });
+  }
+
   const normalizeFilial = __name(
     (f) => (f === "FILIAL_SEDE" || f === "SEDE" ? "SEDE" : f),
     "normalizeFilial",
@@ -1141,14 +1035,6 @@ app.post("/api/invitations/create", async (req, res) => {
   });
 });
 app.post("/api/invitations/cancel", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Token de autorização ausente ou mal formatado." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "invitations/cancel");
-  }
   const requester = await authenticateRequest(req);
   const ip = getClientIP(req);
   if (
@@ -1163,6 +1049,11 @@ app.post("/api/invitations/cancel", async (req, res) => {
       .status(400)
       .json({ error: "ID do convite \xE9 obrigat\xF3rio." });
   }
+  if (!supabaseAdmin) {
+    return res
+      .status(500)
+      .json({ error: "Supabase Admin n\xE3o configurado." });
+  }
   const { data: inviteToCancel, error: fetchErr } = await supabaseAdmin
     .from("convites_institucionais")
     .select("*")
@@ -1172,6 +1063,15 @@ app.post("/api/invitations/cancel", async (req, res) => {
     return res
       .status(404)
       .json({ error: "Convite institucional n\xE3o localizado." });
+  }
+  const normalizeUnit = (value) =>
+    value === "FILIAL_SEDE" || value === "SEDE" ? "SEDE" : value || null;
+  // Não revelar nem cancelar convites de outra unidade por meio de ID conhecido.
+  if (
+    requester.role !== "ADMIN" &&
+    normalizeUnit(inviteToCancel.filial_id) !== normalizeUnit(requester.filialId)
+  ) {
+    return res.status(404).json({ error: "Convite institucional não localizado." });
   }
   if (inviteToCancel.status === "Reservado") {
     appendAuditLog(
@@ -1188,15 +1088,13 @@ app.post("/api/invitations/cancel", async (req, res) => {
           "Conflito de concorr\xEAncia: O convite est\xE1 em processamento ativo por um usu\xE1rio ('Reservado') e n\xE3o pode ser cancelado no momento. Aguarde a conclus\xE3o ou tente novamente.",
       });
   }
-  if (
-    inviteToCancel.status === "Aceito" ||
-    inviteToCancel.status === "Cancelado"
-  ) {
-    return res
-      .status(400)
-      .json({
-        error: `Convite n\xE3o pode ser cancelado pois j\xE1 se encontra no estado '${inviteToCancel.status}'.`,
-      });
+  if (inviteToCancel.status === "Aceito") {
+    return res.status(409).json({
+      error: "Conflito de integridade: o convite já foi aceito e não pode ser cancelado.",
+    });
+  }
+  if (inviteToCancel.status === "Cancelado") {
+    return res.status(400).json({ error: "Convite já se encontra cancelado." });
   }
   if (inviteToCancel.status === "Reconciliacao") {
     const { user: linkedAuthUser, error: authCheckErr } =
@@ -1273,8 +1171,13 @@ app.post("/api/invitations/verify", async (req, res) => {
   }
   const cleanEmail = email.trim().toLowerCase();
   const hashed = crypto.createHash("sha256").update(token.trim()).digest("hex");
-  if (!getActiveAdminClient()) {
-    return sendContingencyBlocked(res, "invitations/verify");
+  if (!supabaseAdmin) {
+    return res
+      .status(500)
+      .json({
+        error:
+          "Servidor de banco de dados n\xE3o configurado para verifica\xE7\xE3o de convites.",
+      });
   }
   const { data: matchedInvite, error } = await supabaseAdmin
     .from("convites_institucionais")
@@ -1345,8 +1248,13 @@ app.post("/api/auth/register-invite", async (req, res) => {
   }
   const cleanEmail = email.trim().toLowerCase();
   const hashed = crypto.createHash("sha256").update(token.trim()).digest("hex");
-  if (!getActiveAdminClient()) {
-    return sendContingencyBlocked(res, "auth/register-invite");
+  if (!supabaseAdmin) {
+    return res
+      .status(500)
+      .json({
+        error:
+          "Erro de Infraestrutura: Supabase Admin n\xE3o configurado no servidor para concluir o registro.",
+      });
   }
   if (
     password.length < 8 ||
@@ -1770,10 +1678,6 @@ app.post("/api/users/list", async (req, res) => {
       .status(401)
       .json({ error: "Token de autoriza\xE7\xE3o ausente ou mal formatado." });
   }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "users/list");
-  }
   const requester = await authenticateRequest(req);
   if (!requester) {
     return res
@@ -1793,6 +1697,12 @@ app.post("/api/users/list", async (req, res) => {
           "Acesso n\xE3o autorizado. Apenas administradores ou pastores podem consultar a lista de usu\xE1rios.",
       });
   }
+  const adminClient = supabaseAdmin || getSupabaseAdmin();
+  if (!adminClient) {
+    return res
+      .status(500)
+      .json({ error: "Banco central SSOT não configurado no servidor." });
+  }
 
   let dbUsersList = [];
   try {
@@ -1803,7 +1713,7 @@ app.post("/api/users/list", async (req, res) => {
       });
     }
     const { data, error } = await fromUsuarios
-      .select("id, uid, nome, email, perfil, igreja_id, created_at, ativo")
+      .select("id, uid, nome, email, perfil, igreja_id, created_at")
       .order("created_at", { ascending: true });
     if (error) {
       console.error(
@@ -1832,205 +1742,135 @@ app.post("/api/users/list", async (req, res) => {
   // Nunca recorrer a data/users.json nem apresentar contas locais como contas institucionais.
   const userMap = new Map();
   for (const dbU of dbUsersList) {
-    if (dbU.email) {
+    // A identidade institucional é o UID do Supabase Auth; nunca usar id bigint como fallback.
+    if (dbU.email && typeof dbU.uid === "string" && dbU.uid.trim()) {
       const key = dbU.email.toLowerCase().trim();
       const filialNorm =
         dbU.igreja_id === "FILIAL_SEDE" || dbU.igreja_id === "SEDE"
           ? "SEDE"
           : dbU.igreja_id || "SEDE";
       userMap.set(key, {
-        id: dbU.uid || dbU.id || key,
+        id: dbU.uid,
         name: dbU.nome || dbU.email,
         email: dbU.email,
         role: dbU.perfil,
         filialId: filialNorm,
-        ativo:
-          dbU.ativo !== void 0 && dbU.ativo !== null
-            ? dbU.ativo !== false
-            : true,
+        // Status não existe no schema LIVE observado. Desconhecido é fail-closed, nunca ativo por omissão.
+        ativo: dbU.ativo === true,
+        statusAtivoConhecido: typeof dbU.ativo === "boolean",
       });
     }
   }
-  let safeUsers = Array.from(userMap.values());
-  const reqFilialNorm =
-    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
-      ? "SEDE"
-      : requester.filialId;
-  if (requester.role === "PASTOR" && reqFilialNorm !== "SEDE") {
-    safeUsers = safeUsers.filter((u: any) => u.filialId === reqFilialNorm);
-  }
+  // Status operacional vem do Auth Admin porque public.usuarios não tem coluna ativo no schema LIVE.
+  // Falha de consulta não deve ser apresentada falsamente como "inativo" nem habilitar ações administrativas.
+  const allSafeUsers = await Promise.all(Array.from(userMap.values()).map(async (entry) => {
+    try {
+      const getUserById = adminClient.auth?.admin?.getUserById;
+      if (typeof getUserById !== "function") {
+        return { ...entry, ativo: false, statusAtivoConhecido: false };
+      }
+      const { data: authResult, error: authError } = await getUserById(entry.id);
+      if (authError || !authResult?.user) {
+        return { ...entry, ativo: false, statusAtivoConhecido: false };
+      }
+      const bannedUntil = authResult.user.banned_until ? Date.parse(authResult.user.banned_until) : Number.NaN;
+      const isBanned = Number.isFinite(bannedUntil) && bannedUntil > Date.now();
+      return { ...entry, ativo: !isBanned, statusAtivoConhecido: true };
+    } catch (statusError) {
+      console.warn("[USERS] Não foi possível comprovar status Auth do usuário:", entry.id, statusError);
+      return { ...entry, ativo: false, statusAtivoConhecido: false };
+    }
+  }));
+  const normalizeUnit = (value) =>
+    value === "FILIAL_SEDE" || value === "SEDE" ? "SEDE" : value || null;
+  // PASTOR recebe apenas perfis da própria unidade; ADMIN mantém visão institucional.
+  const safeUsers =
+    requester.role === "ADMIN"
+      ? allSafeUsers
+      : allSafeUsers.filter(
+          (user) => normalizeUnit(user.filialId) === normalizeUnit(requester.filialId),
+        );
   res.json({ status: "success", users: safeUsers });
 });
 app.post("/api/users/toggle-active", async (req, res) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res
-      .status(401)
-      .json({ error: "Token de autoriza\xE7\xE3o ausente ou mal formatado." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "users/toggle-active");
+    return res.status(401).json({ error: "Token de autorização ausente ou mal formatado." });
   }
   const requester = await authenticateRequest(req);
   if (!requester) {
-    return res
-      .status(401)
-      .json({ error: "Sess\xE3o inv\xE1lida, expirada ou n\xE3o autorizada." });
+    return res.status(401).json({ error: "Sessão inválida, expirada ou não autorizada." });
   }
   if (requester.ativo === false) {
-    return res
-      .status(403)
-      .json({ error: "Acesso negado. Usu\xE1rio inativo ou suspenso." });
+    return res.status(403).json({ error: "Acesso negado. Usuário inativo ou suspenso." });
   }
-  if (requester.role !== "ADMIN" && requester.role !== "PASTOR") {
-    return res
-      .status(403)
-      .json({
-        error: "Acesso n\xE3o autorizado para altera\xE7\xE3o de credenciais.",
-      });
+  // A gestão de acesso é atribuição ADMIN/TI. PASTOR e perfis financeiros não alteram contas.
+  if (requester.role !== "ADMIN") {
+    return res.status(403).json({ error: "Acesso não autorizado. Somente ADMIN/TI pode alterar acessos." });
   }
   const { targetUserId, action } = req.body || {};
   const ip = getClientIP(req);
   if (!targetUserId || !action) {
-    return res.status(400).json({ error: "Par\xE2metros incompletos." });
+    return res.status(400).json({ error: "Parâmetros incompletos." });
   }
-  if (action !== "approve" && action !== "activate" && action !== "deactivate") {
-    return res.status(400).json({ error: "Opera\xE7\xE3o inv\xE1lida." });
+  if (!["approve", "activate", "deactivate"].includes(action)) {
+    return res.status(400).json({ error: "Operação inválida." });
   }
-
-  let targetDbUser = null;
+  if (targetUserId === requester.id) {
+    return res.status(400).json({ error: "Autodesativação/autoaprovação não é permitida." });
+  }
+  if (action === "approve") {
+    return res.status(409).json({ error: "A homologação exige perfil canônico provisionado em public.usuarios; convites pendentes não podem ser aprovados por este endpoint." });
+  }
+  const adminClient = supabaseAdmin || getSupabaseAdmin();
+  if (!adminClient?.auth?.admin?.getUserById || !adminClient?.auth?.admin?.updateUserById) {
+    return res.status(503).json({ error: "Supabase Auth Admin indisponível; nenhuma alteração foi aplicada." });
+  }
   try {
-    const fromUsuarios = adminClient.from("usuarios");
-    if (!fromUsuarios || typeof fromUsuarios.select !== "function" || typeof fromUsuarios.update !== "function") {
-      return res.status(503).json({
-        error: "Operação bloqueada (fail-closed): tabela public.usuarios indisponível para gravação no SSOT.",
-        contingencyMode: true,
-        ssotPersisted: false,
-      });
-    }
-    const sel = fromUsuarios.select("id, uid, nome, email, perfil, igreja_id, ativo");
-    let queryRes = null;
-    if (typeof sel.or === "function") {
-      queryRes = await sel.or(`uid.eq.${targetUserId},id.eq.${targetUserId}`);
-    } else if (typeof sel.eq === "function") {
-      queryRes = await sel.eq("id", targetUserId);
-    } else {
-      queryRes = await sel;
-    }
-    if (queryRes?.error) {
-      return res.status(500).json({
-        error: `Falha ao consultar usuário alvo no SSOT: ${queryRes.error.message || queryRes.error}`,
-        ssotPersisted: false,
-      });
-    }
-    const rows = Array.isArray(queryRes?.data)
-      ? queryRes.data
-      : queryRes?.data
-        ? [queryRes.data]
-        : [];
-    targetDbUser =
-      rows.find((u) => u.uid === targetUserId || u.id === targetUserId) || null;
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Erro ao consultar usuário alvo no SSOT: ${err?.message || err}`,
-      ssotPersisted: false,
-    });
-  }
-
-  if (!targetDbUser) {
-    return res
-      .status(404)
-      .json({ error: "Usu\xE1rio alvo n\xE3o localizado no SSOT." });
-  }
-
-  const targetFilialRaw = targetDbUser.igreja_id || "SEDE";
-  const tgtFilial = targetFilialRaw === "FILIAL_SEDE" ? "SEDE" : targetFilialRaw;
-  const reqFilial = requester.filialId === "FILIAL_SEDE" ? "SEDE" : requester.filialId;
-
-  if (requester.role === "PASTOR") {
-    if (targetDbUser.perfil === "ADMIN") {
-      return res.status(403).json({
-        error: "Acesso não autorizado: apenas administradores de TI podem alterar contas ADMIN.",
-      });
-    }
-    if (reqFilial !== "SEDE" && tgtFilial !== reqFilial) {
-      return res.status(403).json({
-        error: "Fora da alçada institucional: pastor local só pode gerenciar usuários da própria congregação.",
-      });
-    }
-  }
-  if (
-    targetDbUser.email?.toLowerCase() === requester.email?.toLowerCase() &&
-    action === "deactivate"
-  ) {
-    return res
-      .status(400)
-      .json({
-        error:
-          "Voc\xEA n\xE3o pode desativar sua pr\xF3pria conta de administrador.",
-      });
-  }
-
-  const nextAtivo = action === "approve" || action === "activate";
-  try {
-    const updateBuilder = adminClient
+    const { data: targetRows, error: profileError } = await adminClient
       .from("usuarios")
-      .update({ ativo: nextAtivo });
-    const matchCol = targetDbUser.id ? "id" : "uid";
-    const matchVal = targetDbUser.id || targetDbUser.uid || targetUserId;
-    const eqRes = typeof updateBuilder.eq === "function"
-      ? updateBuilder.eq(matchCol, matchVal)
-      : updateBuilder;
-    const finalRes = typeof eqRes.select === "function" ? await eqRes.select() : await eqRes;
-    if (finalRes?.error) {
-      return res.status(500).json({
-        error: `Falha ao persistir alteração de status no SSOT: ${finalRes.error.message || finalRes.error}`,
-        ssotPersisted: false,
-      });
+      .select("uid, email, nome, perfil, igreja_id")
+      .eq("uid", targetUserId);
+    if (profileError) {
+      console.error("[USERS] Falha ao consultar perfil canônico do alvo:", profileError.message || profileError);
+      return res.status(500).json({ error: "Não foi possível validar o perfil canônico do usuário-alvo." });
     }
-    if (Array.isArray(finalRes?.data) && finalRes.data.length === 0) {
-      return res.status(404).json({
-        error: "Nenhum registro atualizado em public.usuarios no SSOT.",
-        ssotPersisted: false,
-      });
+    if (!Array.isArray(targetRows) || targetRows.length !== 1 || targetRows[0]?.uid !== targetUserId) {
+      return res.status(404).json({ error: "Usuário-alvo não encontrado de forma única em public.usuarios." });
     }
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Exceção ao persistir alteração no SSOT: ${err?.message || err}`,
-      ssotPersisted: false,
+    const target = targetRows[0];
+    const { data: authTarget, error: authLookupError } = await adminClient.auth.admin.getUserById(targetUserId);
+    if (authLookupError || !authTarget?.user || authTarget.user.id !== targetUserId) {
+      return res.status(404).json({ error: "Conta Auth correspondente ao usuário-alvo não foi encontrada." });
+    }
+    const ban_duration = action === "deactivate" ? "876000h" : "none";
+    const { data: updatedAuth, error: updateError } = await adminClient.auth.admin.updateUserById(targetUserId, { ban_duration });
+    if (updateError || !updatedAuth?.user) {
+      console.error("[USERS] Falha ao alterar status Auth:", updateError?.message || updateError);
+      return res.status(500).json({ error: "O provedor de autenticação não confirmou a alteração. Verifique o estado antes de tentar novamente." });
+    }
+    const event = action === "deactivate" ? "USER_ACCESS_DEACTIVATED" : "USER_ACCESS_ACTIVATED";
+    const auditOk = appendAuditLog(
+      requester.email,
+      requester.role,
+      target.igreja_id || "SEDE",
+      `[EVENT:${event}] Conta Auth ${targetUserId} (${target.email}) alterada por ADMIN/TI; ação=${action}; status confirmado pelo Supabase Auth.`,
+      ip,
+    );
+    if (!auditOk) console.warn("[AUDITORIA ALERTA] Status Auth alterado, mas o log local não foi confirmado.");
+    return res.json({
+      status: "success",
+      message: action === "deactivate" ? "Acesso desativado no Supabase Auth." : "Acesso ativado no Supabase Auth.",
+      targetUserId,
+      ativo: action !== "deactivate",
+      auditLogged: auditOk,
     });
+  } catch (err) {
+    console.error("[USERS] Exceção ao alterar status Auth:", err);
+    return res.status(500).json({ error: "Falha inesperada ao alterar status de acesso." });
   }
-
-  appendAuditLog(
-    requester.email,
-    requester.role,
-    requester.filialId,
-    nextAtivo
-      ? `Usu\xE1rio homologado/ativado no SSOT: ${targetDbUser.email}`
-      : `Usu\xE1rio desativado no SSOT: ${targetDbUser.email}`,
-    ip,
-  );
-  return res.json({
-    status: "success",
-    ssotPersisted: true,
-    contingencyMode: false,
-    message: `Usu\xE1rio alterado no SSOT com sucesso para ${nextAtivo ? "Ativo" : "Inativo"}`,
-  });
 });
 app.post("/api/auditoria/add", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res
-      .status(401)
-      .json({
-        error: "Token de autoriza\xE7\xE3o ausente ou sess\xE3o inv\xE1lida.",
-      });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "auditoria/add");
-  }
   const requester = await authenticateRequest(req);
   if (!requester) {
     return res
@@ -2044,7 +1884,7 @@ app.post("/api/auditoria/add", async (req, res) => {
       .status(403)
       .json({ error: "Acesso negado. Usu\xE1rio inativo ou suspenso." });
   }
-  const { action } = req.body || {};
+  const { action } = req.body;
   const ip = getClientIP(req);
   const userAgent = req.headers["user-agent"] || "";
   if (!action || typeof action !== "string" || action.trim().length === 0) {
@@ -2059,41 +1899,7 @@ app.post("/api/auditoria/add", async (req, res) => {
     requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
       ? "SEDE"
       : requester.filialId;
-
-  try {
-    const fromAuditoria = adminClient.from("auditoria_logs");
-    if (!fromAuditoria || typeof fromAuditoria.insert !== "function") {
-      return res.status(503).json({
-        error: "Operação bloqueada (fail-closed): tabela auditoria_logs indisponível para gravação no SSOT.",
-        contingencyMode: true,
-        ssotPersisted: false,
-      });
-    }
-    const { error: ssotErr } = await fromAuditoria.insert([
-      {
-        usuario: requester.email,
-        role: requester.role,
-        filial_id: filialId,
-        acao: action.trim(),
-        ip,
-        user_agent: userAgent,
-        criado_em: new Date().toISOString(),
-      },
-    ]);
-    if (ssotErr) {
-      return res.status(500).json({
-        error: `Falha ao persistir evento de auditoria no SSOT: ${ssotErr.message || ssotErr}`,
-        ssotPersisted: false,
-      });
-    }
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Exceção ao gravar auditoria no SSOT: ${err?.message || err}`,
-      ssotPersisted: false,
-    });
-  }
-
-  appendAuditLog(
+  const logged = appendAuditLog(
     requester.email,
     requester.role,
     filialId,
@@ -2101,21 +1907,14 @@ app.post("/api/auditoria/add", async (req, res) => {
     ip,
     userAgent,
   );
-  res.json({ status: "success", ssotPersisted: true, contingencyMode: false });
+  if (!logged) {
+    return res
+      .status(500)
+      .json({ error: "Falha f\xEDsica ao persistir evento de auditoria." });
+  }
+  res.json({ status: "success" });
 });
 app.post("/api/auditoria/list", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res
-      .status(401)
-      .json({
-        error: "Token de autoriza\xE7\xE3o ausente ou sess\xE3o inv\xE1lida.",
-      });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "auditoria/list");
-  }
   const requester = await authenticateRequest(req);
   if (!requester) {
     return res
@@ -2135,36 +1934,17 @@ app.post("/api/auditoria/list", async (req, res) => {
       .status(403)
       .json({ error: "Acesso n\xE3o autorizado ao rastro fiscal." });
   }
+  const logs = readJSON(LOGS_FILE, []);
   const isSede =
     requester.filialId === "SEDE" || requester.filialId === "FILIAL_SEDE";
-  const targetFilial = isSede ? "SEDE" : requester.filialId;
-
-  try {
-    const fromAuditoria = adminClient.from("auditoria_logs");
-    if (!fromAuditoria || typeof fromAuditoria.select !== "function") {
-      return res.status(503).json({
-        error: "Consulta bloqueada (fail-closed): tabela auditoria_logs indisponível no SSOT.",
-        contingencyMode: true,
-      });
-    }
-    const sel = fromAuditoria.select("*");
-    const ordered = typeof sel.order === "function" ? sel.order("criado_em", { ascending: false }) : sel;
-    const { data, error } = await ordered;
-    if (error || !Array.isArray(data)) {
-      return res.status(500).json({
-        error: `Falha ao consultar trilha de auditoria no SSOT: ${error?.message || "Resposta inválida"}`,
-      });
-    }
-    const filteredLogs =
-      (requester.role === "ADMIN" || requester.role === "PASTOR") && isSede
-        ? data
-        : data.filter((l) => l.filial_id === targetFilial);
-    return res.json({ status: "success", ssotPersisted: true, contingencyMode: false, logs: filteredLogs });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Exceção ao consultar auditoria no SSOT: ${err?.message || err}`,
-    });
+  let filteredLogs;
+  if ((requester.role === "ADMIN" || requester.role === "PASTOR") && isSede) {
+    filteredLogs = logs;
+  } else {
+    const targetFilial = isSede ? "SEDE" : requester.filialId;
+    filteredLogs = logs.filter((l) => l.filial_id === targetFilial);
   }
+  res.json({ status: "success", logs: filteredLogs });
 });
 app.post("/api/ai/predictive-budget", async (req, res) => {
   const {
@@ -2193,7 +1973,7 @@ app.post("/api/ai/predictive-budget", async (req, res) => {
     monthlyData[idx] = { receita: 0, despesa: 0 };
   });
   receitas.forEach((r) => {
-    if (filialId === "all" || r.filialId === filialId) {
+    if (r.cancelado !== true && (filialId === "all" || r.filialId === filialId)) {
       const dt = new Date(r.data);
       if (!isNaN(dt.getTime())) {
         const m = dt.getMonth();
@@ -2202,7 +1982,9 @@ app.post("/api/ai/predictive-budget", async (req, res) => {
     }
   });
   despesas.forEach((d) => {
-    if (filialId === "all" || d.filialId === filialId) {
+    const statusDespesa = String(d.status || "").trim().toLocaleLowerCase("pt-BR");
+    if (d.cancelado !== true && statusDespesa !== "cancelada" && statusDespesa !== "estornada" &&
+        (filialId === "all" || d.filialId === filialId)) {
       const dt = new Date(d.data);
       if (!isNaN(dt.getTime())) {
         const m = dt.getMonth();
@@ -2956,747 +2738,6 @@ Retorne rigorosamente um objeto JSON conforme o schema:
     );
   }
 });
-
-// Governança Lote 3: Alteração autenticada de senha local
-app.post("/api/auth/change-password", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Token de autorização ausente ou sessão inválida." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "auth/change-password");
-  }
-  const requester = await authenticateRequest(req);
-  if (!requester) {
-    return res.status(401).json({ error: "Sessão inválida, expirada ou não autorizada." });
-  }
-  if (requester.ativo === false) {
-    return res.status(403).json({ error: "Acesso negado. Usuário inativo ou suspenso." });
-  }
-  const { newPassword } = req.body || {};
-  const ip = getClientIP(req);
-  if (!newPassword) {
-    return res.status(400).json({ error: "Nova senha é obrigatória." });
-  }
-  if (
-    String(newPassword).length < 8 ||
-    !/[A-Z]/.test(newPassword) ||
-    !/[0-9]/.test(newPassword)
-  ) {
-    return res.status(400).json({
-      error: "Nova senha fraca: mínimo 8 caracteres, com letra maiúscula e número.",
-    });
-  }
-  if (!adminClient.auth?.admin || typeof adminClient.auth.admin.updateUserById !== "function") {
-    return res.status(503).json({
-      error: "Operação bloqueada (fail-closed): API administrativa Supabase Auth indisponível para persistência de senha.",
-      contingencyMode: true,
-      ssotPersisted: false,
-    });
-  }
-  const { error: authUpdErr } = await adminClient.auth.admin.updateUserById(requester.id, {
-    password: String(newPassword),
-  });
-  if (authUpdErr) {
-    return res.status(500).json({
-      error: `Falha ao atualizar senha no Supabase Auth SSOT: ${authUpdErr.message || authUpdErr}`,
-      ssotPersisted: false,
-    });
-  }
-  appendAuditLog(
-    requester.email,
-    requester.role,
-    requester.filialId,
-    "Alteração de senha persistida no Supabase Auth SSOT.",
-    ip
-  );
-  return res.json({ status: "success", ssotPersisted: true, contingencyMode: false, message: "Senha atualizada no SSOT com sucesso." });
-});
-
-// Governança Lote 2 & 3: Validação Backend de Homologação Exclusiva da Tesouraria da Sede com persistência SSOT fail-closed
-app.post("/api/prestacoes/homologar", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Token de autorização ausente ou sessão inválida." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "prestacoes/homologar");
-  }
-  const requester = await authenticateRequest(req);
-  const ip = getClientIP(req);
-  if (!requester) {
-    return res.status(401).json({ error: "Sessão inválida, expirada ou não autorizada." });
-  }
-  if (requester.ativo === false) {
-    return res.status(403).json({ error: "Acesso negado. Usuário inativo ou suspenso." });
-  }
-  const isSedeTreasury =
-    requester.filialId === "SEDE" &&
-    (requester.role === "TESOUREIRO" || requester.role === "SEGUNDO_TESOUREIRO");
-  if (!isSedeTreasury) {
-    return res.status(403).json({
-      error: "Homologação exclusiva pela Tesouraria da Sede (TESOUREIRO ou SEGUNDO_TESOUREIRO vinculados à SEDE).",
-    });
-  }
-
-  const { prestacao, snapshot } = req.body || {};
-  if (!prestacao || !prestacao.id || !prestacao.filialId || !prestacao.mesReferencia) {
-    return res.status(400).json({ error: "Dados da prestação de contas incompletos." });
-  }
-  if (prestacao.status === "Aprovado" || prestacao.status === "Homologada") {
-    return res.status(409).json({ error: "Esta prestação de contas já foi homologada anteriormente." });
-  }
-  const temCienciaDirigente = Boolean(
-    prestacao.vistoDirigenteLocal ||
-      prestacao.governancaDirigente?.cienciaStatus === "Ciência Concedida"
-  );
-  if (!temCienciaDirigente) {
-    return res.status(400).json({
-      error: "Homologação bloqueada: ciência obrigatória do Dirigente Local ainda não foi concedida.",
-    });
-  }
-  const mesmoUsuario =
-    (prestacao.enviadoPorUid && prestacao.enviadoPorUid === requester.id) ||
-    (prestacao.enviadoPor && prestacao.enviadoPor === requester.name) ||
-    (prestacao.vistoPorUid && prestacao.vistoPorUid === requester.id);
-  if (mesmoUsuario) {
-    return res.status(403).json({
-      error: "Segregação de funções: quem submeteu ou deu ciência na prestação não pode homologá-la.",
-    });
-  }
-
-  const canonicalPayload = JSON.stringify({
-    filialId: prestacao.filialId,
-    mesReferencia: prestacao.mesReferencia,
-    versao: prestacao.versao || 1,
-    snapshot: snapshot || prestacao.snapshotFinanceiro || null,
-  });
-  const digest = crypto.createHash("sha256").update(canonicalPayload).digest("hex").slice(0, 16).toUpperCase();
-  const hashIntegridade = `SSOT-${digest}`;
-  const fechadoEm = new Date().toISOString();
-
-  try {
-    const fromPrestacoes = adminClient.from("prestacoes_contas");
-    if (!fromPrestacoes || (typeof fromPrestacoes.upsert !== "function" && typeof fromPrestacoes.update !== "function")) {
-      return res.status(503).json({
-        error: "Operação bloqueada (fail-closed): tabela prestacoes_contas indisponível para gravação no SSOT.",
-        contingencyMode: true,
-        ssotPersisted: false,
-      });
-    }
-    const payloadSsot = {
-      id: prestacao.id,
-      filial_id: prestacao.filialId,
-      mes_referencia: prestacao.mesReferencia,
-      status: "Aprovado",
-      situacao: "Homologada",
-      analisado_por: requester.name,
-      analisado_por_uid: requester.id,
-      hash_integridade: hashIntegridade,
-      fechado_em: fechadoEm,
-      versao: prestacao.versao || 1,
-    };
-    const writeRes =
-      typeof fromPrestacoes.upsert === "function"
-        ? await fromPrestacoes.upsert([payloadSsot], { onConflict: "id" })
-        : await fromPrestacoes.update(payloadSsot).eq("id", prestacao.id);
-    if (writeRes?.error) {
-      return res.status(500).json({
-        error: `Falha ao persistir homologação no SSOT: ${writeRes.error.message || writeRes.error}`,
-        ssotPersisted: false,
-      });
-    }
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Exceção ao gravar homologação no SSOT: ${err?.message || err}`,
-      ssotPersisted: false,
-    });
-  }
-
-  appendAuditLog(
-    requester.email,
-    requester.role,
-    prestacao.filialId,
-    `[BACKEND HOMOLOGAÇÃO] ${prestacao.filialId}/${prestacao.mesReferencia} autorizada e persistida no SSOT por ${requester.email} (${requester.role}). Hash: ${hashIntegridade}`,
-    ip
-  );
-
-  return res.json({
-    status: "success",
-    ssotPersisted: true,
-    contingencyMode: false,
-    homologadoPor: requester,
-    hashIntegridade,
-    fechadoEm,
-  });
-});
-
-// Devolução de Prestação para Correção: Tesouraria da Sede ou Dirigente Local da própria filial (fail-closed SSOT)
-app.post("/api/prestacoes/devolver", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Token de autorização ausente ou sessão inválida." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "prestacoes/devolver");
-  }
-  const requester = await authenticateRequest(req);
-  const ip = getClientIP(req);
-  if (!requester) {
-    return res.status(401).json({ error: "Sessão inválida, expirada ou não autorizada." });
-  }
-  if (requester.ativo === false) {
-    return res.status(403).json({ error: "Acesso negado. Usuário inativo ou suspenso." });
-  }
-
-  const { prestacao, motivo } = req.body || {};
-  if (!prestacao || !prestacao.id || !prestacao.filialId || !prestacao.mesReferencia) {
-    return res.status(400).json({ error: "Dados da prestação de contas incompletos." });
-  }
-  const motivoLimpo = String(motivo || "").trim();
-  if (!motivoLimpo) {
-    return res.status(400).json({ error: "Motivo obrigatório para devolver a prestação para correção." });
-  }
-
-  const reqFilial =
-    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
-      ? "SEDE"
-      : requester.filialId;
-  const prestacaoFilial =
-    prestacao.filialId === "FILIAL_SEDE" || prestacao.filialId === "SEDE"
-      ? "SEDE"
-      : prestacao.filialId;
-
-  const isSedeTreasury =
-    reqFilial === "SEDE" &&
-    (requester.role === "TESOUREIRO" || requester.role === "SEGUNDO_TESOUREIRO");
-  const isDirigentePropriaUnidade =
-    requester.role === "DIRIGENTE_LOCAL" && reqFilial === prestacaoFilial;
-
-  if (!isSedeTreasury && !isDirigentePropriaUnidade) {
-    return res.status(403).json({
-      error: "Acesso negado: apenas Tesouraria da Sede ou Dirigente Local da própria congregação podem devolver prestação.",
-    });
-  }
-
-  if (prestacao.status === "Aprovado" || prestacao.status === "Homologada") {
-    return res.status(409).json({
-      error: "Não é possível devolver uma prestação já homologada pela Sede.",
-    });
-  }
-
-  const mesmoUsuario =
-    (prestacao.enviadoPorUid && prestacao.enviadoPorUid === requester.id) ||
-    (prestacao.enviadoPor && prestacao.enviadoPor === requester.name);
-  if (mesmoUsuario) {
-    return res.status(403).json({
-      error: "Segregação de funções: quem submeteu a prestação não pode devolvê-la.",
-    });
-  }
-
-  const devolvidaEm = new Date().toISOString();
-  try {
-    const fromPrestacoes = adminClient.from("prestacoes_contas");
-    if (!fromPrestacoes || (typeof fromPrestacoes.upsert !== "function" && typeof fromPrestacoes.update !== "function")) {
-      return res.status(503).json({
-        error: "Operação bloqueada (fail-closed): tabela prestacoes_contas indisponível para devolução no SSOT.",
-        contingencyMode: true,
-        ssotPersisted: false,
-      });
-    }
-    const payloadSsot = {
-      id: prestacao.id,
-      filial_id: prestacao.filialId,
-      mes_referencia: prestacao.mesReferencia,
-      status: "Rejeitado",
-      situacao: "Rejeitada",
-      motivo_rejeicao: motivoLimpo,
-      analisado_por: requester.name,
-      analisado_por_uid: requester.id,
-      devolvida_em: devolvidaEm,
-    };
-    const writeRes =
-      typeof fromPrestacoes.upsert === "function"
-        ? await fromPrestacoes.upsert([payloadSsot], { onConflict: "id" })
-        : await fromPrestacoes.update(payloadSsot).eq("id", prestacao.id);
-    if (writeRes?.error) {
-      return res.status(500).json({
-        error: `Falha ao persistir devolução no SSOT: ${writeRes.error.message || writeRes.error}`,
-        ssotPersisted: false,
-      });
-    }
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Exceção ao gravar devolução no SSOT: ${err?.message || err}`,
-      ssotPersisted: false,
-    });
-  }
-
-  appendAuditLog(
-    requester.email,
-    requester.role,
-    prestacao.filialId,
-    `[BACKEND DEVOLUÇÃO] ${prestacao.filialId}/${prestacao.mesReferencia} devolvida e persistida no SSOT por ${requester.email} (${requester.role}). Motivo: ${motivoLimpo}`,
-    ip
-  );
-
-  return res.json({
-    status: "success",
-    ssotPersisted: true,
-    contingencyMode: false,
-    devolvidoPor: requester,
-    motivo: motivoLimpo,
-    devolvidaEm,
-  });
-});
-
-// Validação Backend de Lançamento de Receita (Exclusivo da Tesouraria da Sede com persistência SSOT fail-closed)
-app.post("/api/lancamentos/receita", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Token de autorização ausente ou sessão inválida." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "lancamentos/receita");
-  }
-  const requester = await authenticateRequest(req);
-  const ip = getClientIP(req);
-  if (!requester) {
-    return res.status(401).json({ error: "Sessão inválida, expirada ou não autorizada." });
-  }
-  if (requester.ativo === false) {
-    return res.status(403).json({ error: "Acesso negado. Usuário inativo ou suspenso." });
-  }
-
-  const reqFilial =
-    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
-      ? "SEDE"
-      : requester.filialId;
-  const isSedeTreasury =
-    reqFilial === "SEDE" &&
-    (requester.role === "TESOUREIRO" || requester.role === "SEGUNDO_TESOUREIRO");
-
-  if (!isSedeTreasury) {
-    return res.status(403).json({
-      error: "Acesso negado: lançamento de receitas é exclusivo da Tesouraria da Sede (vedado para congregações, dirigente, pastor e admin).",
-    });
-  }
-
-  const { receita } = req.body || {};
-  const valorNum = Number(receita?.valor);
-  if (!receita || !receita.filialId || !receita.data || !Number.isFinite(valorNum) || valorNum <= 0) {
-    return res.status(400).json({ error: "Dados da receita inválidos ou incompletos." });
-  }
-
-  const receitaId = receita.id || `rec_ssot_${crypto.randomBytes(6).toString("hex")}`;
-  const normForma = String(receita.formaPagamento || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toUpperCase();
-  let meioDerivado = "PENDENTE_CONCILIACAO";
-  if (receita.meioFinanceiro === "CAIXA_FISICO" || receita.meioFinanceiro === "CONTA_BANCARIA" || receita.meioFinanceiro === "PENDENTE_CONCILIACAO") {
-    meioDerivado = receita.meioFinanceiro;
-  } else if (normForma.includes("MISTO")) {
-    meioDerivado = "PENDENTE_CONCILIACAO";
-  } else if (normForma.includes("DINHEIRO") || normForma.includes("ESPECIE")) {
-    meioDerivado = "CAIXA_FISICO";
-  } else if (
-    normForma.includes("PIX") ||
-    normForma.includes("TRANSFERENCIA") ||
-    normForma.includes("TED") ||
-    normForma.includes("DOC") ||
-    normForma.includes("BOLETO") ||
-    normForma.includes("CARTAO")
-  ) {
-    meioDerivado = "CONTA_BANCARIA";
-  }
-
-  const isIsentaRepasse = Boolean(receita.isIsentaRepasse);
-  let isencaoAutorizadaPor: string | undefined = undefined;
-  let isencaoAutorizadaPorUid: string | undefined = undefined;
-  let isencaoAutorizadaPorRole: string | undefined = undefined;
-  let motivoIsencao: string | undefined = undefined;
-  let documentoRefIsencao: string | undefined = undefined;
-
-  if (isIsentaRepasse) {
-    const clientUid = receita.isencaoAutorizadaPorUid
-      ? String(receita.isencaoAutorizadaPorUid).trim()
-      : undefined;
-    const clientRole = receita.isencaoAutorizadaPorRole
-      ? String(receita.isencaoAutorizadaPorRole).trim()
-      : undefined;
-
-    if (clientUid && clientUid !== requester.id) {
-      appendAuditLog(
-        requester.email,
-        requester.role,
-        receita.filialId,
-        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de UID falsificado (${clientUid} != ${requester.id}) em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
-        ip
-      );
-      return res.status(403).json({
-        error: "Bypass rejeitado: UID autorizador enviado pelo cliente diverge da sessão autenticada.",
-        ssotPersisted: false,
-      });
-    }
-
-    if (clientRole && clientRole !== requester.role) {
-      appendAuditLog(
-        requester.email,
-        requester.role,
-        receita.filialId,
-        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Tentativa de papel falsificado (${clientRole} != ${requester.role}) em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
-        ip
-      );
-      return res.status(403).json({
-        error: "Bypass rejeitado: papel autorizador enviado pelo cliente diverge da sessão autenticada.",
-        ssotPersisted: false,
-      });
-    }
-
-    motivoIsencao = receita.motivoIsencao ? String(receita.motivoIsencao).trim() : undefined;
-    documentoRefIsencao = receita.documentoRefIsencao ? String(receita.documentoRefIsencao).trim() : undefined;
-
-    if (!motivoIsencao || motivoIsencao.length < 5) {
-      appendAuditLog(
-        requester.email,
-        requester.role,
-        receita.filialId,
-        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Motivo formal ausente ou insuficiente em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
-        ip
-      );
-      return res.status(400).json({
-        error: "Isenção rejeitada: motivo formal e auditável da isenção é obrigatório.",
-        ssotPersisted: false,
-      });
-    }
-
-    if (!documentoRefIsencao || documentoRefIsencao.length < 3) {
-      appendAuditLog(
-        requester.email,
-        requester.role,
-        receita.filialId,
-        `[BACKEND RECEITA - ISENÇÃO REJEITADA] Referência documental ausente em ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}).`,
-        ip
-      );
-      return res.status(400).json({
-        error: "Isenção rejeitada: referência documental (ata/resolução/convênio) é obrigatória.",
-        ssotPersisted: false,
-      });
-    }
-
-    // Carimbo exclusivamente da sessão autenticada no servidor (ignora isencaoAutorizadaPor enviado pelo cliente)
-    isencaoAutorizadaPor = requester.name;
-    isencaoAutorizadaPorUid = requester.id;
-    isencaoAutorizadaPorRole = requester.role;
-  }
-
-  const persistedReceita = {
-    ...receita,
-    id: receitaId,
-    valor: valorNum,
-    meioFinanceiro: meioDerivado,
-    isIsentaRepasse,
-    isencaoAutorizadaPor,
-    isencaoAutorizadaPorUid,
-    isencaoAutorizadaPorRole,
-    motivoIsencao,
-    documentoRefIsencao,
-    registradoPorUid: requester.id,
-    registradoPor: requester.email,
-  };
-
-  try {
-    const fromReceitas = adminClient.from("receitas");
-    if (!fromReceitas || typeof fromReceitas.insert !== "function") {
-      return res.status(503).json({
-        error: "Operação bloqueada (fail-closed): tabela receitas indisponível para gravação no SSOT.",
-        contingencyMode: true,
-        ssotPersisted: false,
-      });
-    }
-    const { error: insertErr } = await fromReceitas.insert([
-      {
-        id: receitaId,
-        filial_id: receita.filialId,
-        data: receita.data,
-        categoria: receita.categoria || "Dízimos",
-        valor: valorNum,
-        forma_pagamento: receita.formaPagamento || "Misto / A Definir",
-        meio_financeiro: meioDerivado,
-        descricao: receita.descricao || "",
-        is_isenta_repasse: isIsentaRepasse,
-        isencao_autorizada_por_uid: isencaoAutorizadaPorUid,
-        isencao_autorizada_por_role: isencaoAutorizadaPorRole,
-        motivo_isencao: motivoIsencao,
-        documento_ref_isencao: documentoRefIsencao,
-        registrado_por_uid: requester.id,
-        registrado_por: requester.email,
-      },
-    ]);
-    if (insertErr) {
-      return res.status(500).json({
-        error: `Falha ao persistir receita no SSOT: ${insertErr.message || insertErr}`,
-        ssotPersisted: false,
-      });
-    }
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Exceção ao gravar receita no SSOT: ${err?.message || err}`,
-      ssotPersisted: false,
-    });
-  }
-
-  if (isIsentaRepasse) {
-    appendAuditLog(
-      requester.email,
-      requester.role,
-      receita.filialId,
-      `[BACKEND RECEITA - ISENÇÃO AUTORIZADA] Receita ${receitaId} (${receita.categoria || "Dízimos"} R$ ${valorNum.toFixed(2)}) isentada por ${isencaoAutorizadaPor} (${isencaoAutorizadaPorUid} / ${isencaoAutorizadaPorRole}). Doc: ${documentoRefIsencao} | Motivo: ${motivoIsencao}`,
-      ip
-    );
-  }
-
-  appendAuditLog(
-    requester.email,
-    requester.role,
-    receita.filialId,
-    `[BACKEND RECEITA] Lançamento de receita R$ ${valorNum.toFixed(2)} em ${receita.filialId} (${receita.data}) persistido no SSOT por ${requester.email}.`,
-    ip
-  );
-
-  return res.json({
-    status: "success",
-    ssotPersisted: true,
-    contingencyMode: false,
-    receita: persistedReceita,
-  });
-});
-
-// Validação Fail-Closed de Autenticidade e Origem de Certificado de Abertura no SSOT
-app.get("/api/certificados/abertura", async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Token de autorização ausente ou sessão inválida." });
-  }
-  const adminClient = getActiveAdminClient();
-  if (!adminClient) {
-    return sendContingencyBlocked(res, "certificados/abertura");
-  }
-  const requester = await authenticateRequest(req);
-  if (!requester) {
-    return res.status(401).json({ error: "Sessão inválida, expirada ou não autorizada." });
-  }
-  if (requester.ativo === false) {
-    return res.status(403).json({ error: "Acesso negado. Usuário inativo ou suspenso." });
-  }
-
-  const filialId = String(req.query?.filialId || "").trim();
-  const competencia = String(req.query?.competencia || "").trim();
-  if (!filialId || !competencia) {
-    return res.status(400).json({ error: "Parâmetros filialId e competencia são obrigatórios." });
-  }
-
-  const reqFilial =
-    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
-      ? "SEDE"
-      : requester.filialId;
-  if (reqFilial !== "SEDE" && reqFilial !== filialId) {
-    return res.status(403).json({
-      error: "Acesso negado: consulta de certificado restrita à própria congregação.",
-    });
-  }
-
-  try {
-    const fromAberturas = adminClient.from("aberturas_unidade");
-    if (!fromAberturas || typeof fromAberturas.select !== "function") {
-      return res.status(503).json({
-        error: "Operação bloqueada (fail-closed): tabela aberturas_unidade indisponível no SSOT.",
-        contingencyMode: true,
-        ssotVerified: false,
-      });
-    }
-
-    let query: any = fromAberturas.select("*");
-    if (query && typeof query.eq === "function") {
-      query = query.eq("filial_id", filialId);
-      if (query && typeof query.eq === "function") {
-        query = query.eq("competencia", competencia);
-      }
-    }
-    const { data: rows, error: queryErr } = await query;
-    if (queryErr) {
-      return res.status(500).json({
-        error: `Falha ao consultar certificado de abertura no SSOT: ${queryErr.message || queryErr}`,
-        ssotVerified: false,
-      });
-    }
-
-    const row = Array.isArray(rows)
-      ? rows.find(
-          (r: any) =>
-            (r.filial_id || r.filialId) === filialId &&
-            (r.competencia || "") === competencia,
-        )
-      : null;
-
-    if (!row) {
-      return res.status(404).json({
-        error: `Certificado de abertura ausente no SSOT para ${filialId}/${competencia}.`,
-        motivoBloqueio: "CERTIFICADO_AUSENTE",
-        ssotVerified: false,
-      });
-    }
-
-    const saldoFisicoRaw = row.saldo_inicial_fisico ?? row.saldoInicialFisico;
-    const saldoBancoRaw = row.saldo_inicial_banco ?? row.saldoInicialBanco;
-    const saldoTotalRaw = row.saldo_inicial ?? row.saldoInicial;
-    const docRef = String(row.documento_ref ?? row.documentoRef ?? "").trim();
-    const certificador = String(row.certificador ?? "").trim();
-    const certificadorUid = String(row.certificador_uid ?? row.certificadorUid ?? "").trim();
-    const certificadorRole = String(row.certificador_role ?? row.certificadorRole ?? "").trim();
-    const origemFonte = String(row.origem_fonte ?? row.origemFonte ?? "SSOT_OFICIAL").trim();
-    const hashCertificado = String(row.hash_certificado ?? row.hashCertificado ?? "").trim();
-    const auditLogId = String(row.audit_log_id ?? row.auditLogId ?? "").trim();
-
-    if (origemFonte === "CACHE_LOCAL" || origemFonte === "LAB_CONTINGENCIA") {
-      return res.status(422).json({
-        error: "Certificado rejeitado: origem local/contingência não autorizada como SSOT.",
-        motivoBloqueio: "CERTIFICADO_ORIGEM_NAO_OFICIAL",
-        ssotVerified: false,
-      });
-    }
-
-    if (
-      typeof saldoFisicoRaw !== "number" ||
-      !Number.isFinite(saldoFisicoRaw) ||
-      typeof saldoBancoRaw !== "number" ||
-      !Number.isFinite(saldoBancoRaw) ||
-      saldoFisicoRaw < 0 ||
-      saldoBancoRaw < 0
-    ) {
-      return res.status(422).json({
-        error: "Certificado inválido: composição explícita Caixa/Banco ausente ou negativa.",
-        motivoBloqueio: "COMPOSICAO_CAIXA_BANCO_AUSENTE",
-        ssotVerified: false,
-      });
-    }
-
-    if (typeof saldoTotalRaw === "number" && Number.isFinite(saldoTotalRaw)) {
-      if (Math.abs((saldoFisicoRaw + saldoBancoRaw) - saldoTotalRaw) > 0.01) {
-        return res.status(422).json({
-          error: "Certificado divergente: soma de Caixa + Banco difere do saldo inicial declarado.",
-          motivoBloqueio: "DIVERGENCIA_COMPOSICAO_CERTIFICADO",
-          ssotVerified: false,
-        });
-      }
-    }
-
-    const docNorm = docRef
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toUpperCase();
-    if (
-      !docNorm ||
-      docNorm.includes("PENDENTE") ||
-      docNorm.includes("PROVISORIO") ||
-      docNorm.includes("FICTICIO") ||
-      docNorm.includes("CACHE_LOCAL") ||
-      docNorm.includes("MOCK")
-    ) {
-      return res.status(422).json({
-        error: "Certificado rejeitado: documentoRef formal inválido ou provisório.",
-        motivoBloqueio: "CERTIFICADO_SEM_HOMOLOGACAO_FORMAL",
-        ssotVerified: false,
-      });
-    }
-
-    if (
-      !certificador ||
-      !certificadorUid ||
-      (certificadorRole !== "TESOUREIRO" && certificadorRole !== "SEGUNDO_TESOUREIRO")
-    ) {
-      return res.status(422).json({
-        error: "Certificado rejeitado: ausência de homologação formal por Tesouraria da Sede autorizada.",
-        motivoBloqueio: "CERTIFICADOR_NAO_AUTORIZADO",
-        ssotVerified: false,
-      });
-    }
-
-    const fromAuditoria = adminClient.from("auditoria_logs");
-    let logsData: any[] = [];
-    if (fromAuditoria && typeof fromAuditoria.select === "function") {
-      const logsRes = await fromAuditoria.select("*");
-      if (logsRes?.data && Array.isArray(logsRes.data)) {
-        logsData = logsRes.data;
-      }
-    }
-    const certId = String(row.id || "");
-    const chaveComp = `${filialId}/${competencia}`;
-    const hasAuditTrail = logsData.some((log: any) => {
-      const txt = `${log.acao || ""} ${log.id || ""}`;
-      return (
-        (auditLogId && log.id === auditLogId) ||
-        (hashCertificado && txt.includes(hashCertificado)) ||
-        (certId && txt.includes(certId)) ||
-        txt.includes(chaveComp)
-      );
-    });
-
-    if (!hashCertificado && !auditLogId) {
-      return res.status(422).json({
-        error: "Certificado rejeitado: sem hash ou referência de auditoria verificável.",
-        motivoBloqueio: "TRILHA_AUDITORIA_CERTIFICADO_AUSENTE",
-        ssotVerified: false,
-      });
-    }
-
-    if (!hasAuditTrail) {
-      return res.status(422).json({
-        error: "Certificado rejeitado: trilha de auditoria oficial não encontrada no SSOT.",
-        motivoBloqueio: "TRILHA_AUDITORIA_CERTIFICADO_AUSENTE",
-        ssotVerified: false,
-      });
-    }
-
-    const certificado = {
-      id: certId,
-      filialId,
-      competencia,
-      anoExercicio: row.ano_exercicio ?? row.anoExercicio ?? Number(competencia.slice(0, 4)),
-      dataAbertura: row.data_abertura ?? row.dataAbertura ?? `${competencia}-01`,
-      saldoInicial: Math.round((saldoFisicoRaw + saldoBancoRaw) * 100) / 100,
-      saldoInicialFisico: Math.round(saldoFisicoRaw * 100) / 100,
-      saldoInicialBanco: Math.round(saldoBancoRaw * 100) / 100,
-      certificador,
-      certificadorUid,
-      certificadorRole,
-      origemFonte: origemFonte === "TRANSPORTE_HOMOLOGADO" ? "TRANSPORTE_HOMOLOGADO" : "SSOT_OFICIAL",
-      hashCertificado: hashCertificado || undefined,
-      auditLogId: auditLogId || undefined,
-      homologadoEm: row.homologado_em ?? row.homologadoEm,
-      documentoRef: docRef,
-      observacoes: row.observacoes,
-    };
-
-    return res.json({
-      status: "success",
-      ssotVerified: true,
-      contingencyMode: false,
-      certificado,
-    });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: `Exceção ao validar certificado de abertura no SSOT: ${err?.message || err}`,
-      ssotVerified: false,
-    });
-  }
-});
-
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
@@ -3741,5 +2782,3 @@ export {
   authenticateRequest,
   setSupabaseAdmin,
 };
-
-//# sourceMappingURL=data:application/json;base64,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SSxXQUFhLGFBQWMsQ0FDekMsTUFBTSxLQUFPLE1BQU0saUJBQWlCLENBQ2xDLE9BQVEsQ0FBRSxlQUFnQixJQUFLLEVBQy9CLFFBQVMsS0FDWCxDQUFDLEVBQ0QsSUFBSSxJQUFJLEtBQUssV0FBVyxDQUMxQixLQUFPLENBQ0wsTUFBTSxTQUFXLEtBQUssS0FBSyxRQUFRLElBQUksRUFBRyxNQUFNLEVBQ2hELElBQUksSUFBSSxRQUFRLE9BQU8sUUFBUSxDQUFDLEVBQ2hDLElBQUksSUFBSSxJQUFLLENBQUMsSUFBSyxNQUFRLENBQ3pCLElBQUksU0FBUyxLQUFLLEtBQUssU0FBVSxZQUFZLENBQUMsQ0FDaEQsQ0FBQyxDQUNILENBRUEsSUFBSSxPQUFPLEtBQU0sVUFBVyxJQUFNLENBQ2hDLFFBQVEsSUFBSTtBQUFBLHVEQUEwRCxFQUN0RSxRQUFRLElBQUksMERBQW1ELEVBQy9ELFFBQVEsSUFBSSwrQ0FBcUMsSUFBSSxFQUFFLEVBQ3ZELFFBQVEsSUFBSSx5Q0FBeUIsUUFBUSxJQUFJLFVBQVksYUFBYSxFQUFFLEVBQzVFLFFBQVEsSUFBSSwwRUFBOEQsRUFDMUUsUUFBUSxJQUFJO0FBQUEsQ0FBMEQsQ0FDeEUsQ0FBQyxDQUNILENBdkJlLGtDQXlCZixHQUFJLENBQUMsUUFBUSxJQUFJLFFBQVUsUUFBUSxJQUFJLFdBQWEsUUFBVSxDQUFDLFFBQVEsSUFBSSxPQUFRLENBQ2pGLFlBQVksQ0FDZCxDQUVBLElBQU8sZUFBUSIsIm5hbWVzIjpbInVzZXJzIl0sImlnbm9yZUxpc3QiOltdLCJzb3VyY2VzIjpbIi9hcHAvYXBwbGV0L3NlcnZlci50cyJdLCJzb3VyY2VzQ29udGVudCI6W251bGxdfQ==
