@@ -202,6 +202,7 @@ export default function ContasPagarList({
   const contratosRecorrentes = contasPagar.filter(
     c =>
       c.recorrencia !== 'Nenhuma' &&
+      c.recorrencia !== 'Única' &&
       (!canFilterFiliais
         ? c.filialId === currentFilial.id
         : selectedFilial === 'all' || c.filialId === selectedFilial)
@@ -262,7 +263,8 @@ export default function ContasPagarList({
       await onAddContaPagar({
         fornecedor: formData.fornecedor.trim(),
         categoria: formData.categoria,
-        descricao: formData.descricao.trim(),
+        descricao:
+          formData.descricao.trim() || `${formData.categoria} - ${formData.fornecedor.trim()}`,
         valor: Number(formData.valor),
         vencimento: formData.vencimento,
         recorrencia: formData.recorrencia,

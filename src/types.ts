@@ -536,7 +536,8 @@ export interface AuditoriaLog {
 
 export interface OrcamentoCategoria {
   categoria: string;
-  valorPlanejado: number;
+  limiteAnual?: number;
+  valorPlanejado?: number;
   valorRealizado?: number;
 }
 
@@ -553,8 +554,12 @@ export interface TransacaoBancaria {
   data: string;
   descricao: string;
   valor: number;
-  tipo: 'CREDITO' | 'DEBITO';
+  tipo: 'CREDITO' | 'DEBITO' | 'Entrada' | 'Saída';
   conciliada?: boolean;
+  status?: 'Pendente' | 'Conciliado';
+  categoriaSugerida?: string;
+  lancamentoVinculadoId?: string;
+  tipoLancamento?: 'receita' | 'despesa';
   filialId?: string;
   banco?: string;
   documento?: string;

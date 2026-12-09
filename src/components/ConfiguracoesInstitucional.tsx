@@ -110,7 +110,7 @@ export default function ConfiguracoesInstitucional({
       dirigenteLocal: newFilialDirigente.trim(),
       tesoureiroLocal: newFilialTesoureiro.trim(),
       statusContaBancaria: newFilialStatusConta,
-      ativo: newFilialAtivo,
+      ativa: newFilialAtivo,
       ...(newFilialCompetenciaAtivacao.trim() ? { competenciaAtivacao: newFilialCompetenciaAtivacao.trim() } : {})
     };
     const updated = [...filiaisData, newFilialObj];

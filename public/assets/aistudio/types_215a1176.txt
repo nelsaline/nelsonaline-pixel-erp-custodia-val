@@ -1,0 +1,1149 @@
+export type UserRole = 'ADMIN' | 'ADMIN_GERAL' | 'ADMIN_TI' | 'TESOUREIRO' | 'SEGUNDO_TESOUREIRO' | 'PASTOR' | 'PRESIDENTE' | 'DIRIGENTE_LOCAL';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  filialId: string; // 'SEDE' or 'FILIAL_01'...'FILIAL_20'
+  ativo?: boolean;
+  statusAtivoConhecido?: boolean;
+}
+
+export interface DirigenteFilial {
+  id: string;
+  userId: string;
+  filialId: string;
+  dataInicio: string;
+  dataFim?: string;
+  ativo: boolean;
+}
+
+export interface Filial {
+  id: string;
+  name: string;
+  city: string;
+  state: string;
+  isSede: boolean;
+  dirigenteLocal?: string;
+  tesoureiroLocal?: string;
+  segundoTesoureiroLocal?: string;
+  // Estrutura bancária institucional (HML-2026-057)
+  statusContaBancaria?: StatusContaBancariaFilial;
+  bancoNome?: string;
+  agencia?: string;
+  contaCorrente?: string;
+  tipoConta?: TipoContaBancaria;
+  chavePix?: string;
+  tipoChavePix?: TipoChavePix;
+  titularConta?: string;
+  documentoTitular?: string;
+  contaAtiva?: boolean;
+  dataAtivacao?: string;
+  observacoesBancarias?: string;
+  // Parametrização dinâmica de unidades ativas (HML-SED-036-COR)
+  ativo?: boolean; // Se false, unidade em planejamento/não implantada
+  competenciaAtivacao?: string; // Formato 'YYYY-MM' da ativação formal no Campo
+  financeiramenteAtiva?: boolean; // Status financeiro derivado do SSOT public.saldos_iniciais_certificados
+}
+
+export type MeioFinanceiro = 'CAIXA_FISICO' | 'CONTA_BANCARIA' | 'MISTO' | 'OUTRO';
+
+export type StatusContaBancariaFilial = 
+  | 'NAO_POSSUI'            // Congregação 100% física, sem movimentação bancária direta
+  | 'COMPARTILHADA_SEDE'    // Utiliza a conta/chave PIX centralizada da Sede
+  | 'PROPRIA';              // Congregação possui conta bancária e/ou chave PIX própria
+
+export type TipoContaBancaria = 'CORRENTE' | 'POUPANCA' | 'PAGAMENTO' | 'OUTRO';
+export type TipoChavePix = 'CNPJ' | 'EMAIL' | 'TELEFONE' | 'ALEATORIA' | 'CPF' | 'OUTRO';
+
+export interface ContaBancariaFilialInfo {
+  filialId: string;
+  status: StatusContaBancariaFilial;
+  bancoNome?: string;
+  agencia?: string;
+  contaCorrente?: string;
+  tipoConta?: TipoContaBancaria;
+  chavePix?: string;
+  tipoChavePix?: TipoChavePix;
+  titularConta?: string;
+  documentoTitular?: string;
+  ativo?: boolean;
+  dataAtivacao?: string;
+  observacoes?: string;
+}
+
+export type ReceitaCategoria = 
+  | 'Dízimos'
+  | 'Ofertas'
+  | 'Oferta Alçada'
+  | 'Doações Especiais'
+  | 'Campanhas'
+  | 'Eventos'
+  | 'Outras Receitas'
+  | 'Entrada Interunidade'
+  | 'Saldo Transportado'
+  | 'Transferência de Custódia';
+
+export type FormaPagamento = 'Dinheiro' | 'PIX' | 'PIX + Dinheiro' | 'Transferência Bancária' | 'Cartão de Crédito' | 'Cartão de Débito' | 'Boleto' | 'Misto';
+
+/**
+ * Sub-estrutura de segregação de custódia (aditiva e retrocompatível - Fase A)
+ */
+export interface ComposicaoCustodia {
+  valorDinheiro?: number;       // Parcela em cofre físico (espécie)
+  valorPix?: number;            // Parcela eletrônica em conta bancária
+  valorOutros?: number;         // Cartão, boleto ou TED
+}
+
+/**
+ * Status formal de vida de um lançamento contábil (Fase A)
+ */
+export type LancamentoStatusContabil = 
+  | 'ATIVO'                     // Lançamento em vigor normal
+  | 'RETIFICACAO_SOLICITADA'    // Em análise pela Sede (mantém efeito contábil)
+  | 'RETIFICADO'                // Neutralizado por estorno vinculado E1
+  | 'ESTORNO_COMPENSATORIO';    // Lançamento técnico de anulação
+
+export interface Receita {
+  id: string;
+  data: string;
+  filialId: string;
+  categoria: ReceitaCategoria;
+  subcategoria?: string;
+  descricao: string;
+  valor: number;
+  formaPagamento: FormaPagamento;
+  meioFinanceiro?: MeioFinanceiro; // 'CAIXA_FISICO' | 'CONTA_BANCARIA' | 'OUTRO'
+  contaBancariaId?: string;        // Vínculo opcional se CONTA_BANCARIA
+  comprovanteUrl?: string;
+  comprovanteNome?: string;
+  comprovantePath?: string;
+  observacoes?: string;
+  dizimistaId?: string; // Optional link to dizimista
+  dizimistaNome?: string;
+  criadoEm: string;
+  criadoPor: string;
+  cancelado?: boolean;
+  canceladoPor?: string;
+  canceladoEm?: string;
+  motivoCancelamento?: string;
+  versaoAnteriorId?: string;
+  // Extensões Fase A - Retificação e Custódia (Aditivo e Opcional)
+  composicao?: ComposicaoCustodia;
+  statusContabil?: LancamentoStatusContabil;
+  retificadoPorId?: string;
+  estornoDeId?: string;
+  competenciaOrigemRepasse?: string;
+  dataExecucao?: string;
+}
+
+export interface Dizimista {
+  id: string;
+  nomeCompleto: string;
+  congregacao: string; // Nome de apresentação ou filialId
+  igrejaId?: string;  // ID canônico da unidade (ex: 'FILIAL_10')
+  criadoEm: string; // Data de cadastro
+}
+
+export type ComprovanteTipo = 'DIGITAL' | 'FISICO_ENVELOPE' | 'NENHUM';
+
+export type ComprovanteEstado =
+  | 'AUSENTE'         // 🔴 Falta comprovante (Sem arquivo e sem envelope declarado)
+  | 'DIGITAL'         // 🟢 Comprovante digital anexado
+  | 'FISICO'          // 🟡 Será entregue no envelope físico
+  | 'EM_CONFERENCIA'  // 🔵 Prestação enviada; em análise pela Sede
+  | 'VALIDADO';       // ✔ Validado e auditado pela Sede / Conselho Fiscal
+
+export interface ComprovanteHistoricoItem {
+  id: string;
+  despesaId: string;
+  estadoAnterior: ComprovanteEstado;
+  estadoNovo: ComprovanteEstado;
+  alteradoPor: string;
+  alteradoEm: string;
+  motivo?: string;
+}
+
+export interface Despesa {
+  id: string;
+  data: string;
+  filialId: string;
+  categoria: string;
+  subcategoria: string;
+  centroCusto: 'Operacional' | 'Social' | 'Manutenção' | 'Administrativo' | 'Eventos' | 'Construção';
+  descricao: string;
+  fornecedor: string;
+  valor: number;
+  meioFinanceiro?: MeioFinanceiro; // 'CAIXA_FISICO' | 'CONTA_BANCARIA' | 'OUTRO'
+  formaPagamento?: FormaPagamento | 'PIX' | 'Dinheiro' | 'Transferência Bancária' | 'Cartão de Débito' | 'Boleto';
+  contaBancariaId?: string;        // Vínculo opcional se CONTA_BANCARIA
+  comprovanteUrl?: string;
+  comprovanteNome?: string;
+  comprovantePath?: string;
+  comprovanteTipo?: ComprovanteTipo;
+  comprovanteEstado?: ComprovanteEstado;
+  conferidoPor?: string;
+  conferidoEm?: string;
+  motivoDevolucao?: string;
+  historicoComprovante?: ComprovanteHistoricoItem[];
+  responsavel: string;
+  observacoes?: string;
+  criadoEm: string;
+  criadoPor: string;
+  status?: 'Efetivado' | 'Pendente' | 'Aprovado' | 'Rejeitado' | 'Estornada' | 'Cancelada';
+  motivoRecusa?: string;
+  cancelado?: boolean;
+  canceladoPor?: string;
+  canceladoEm?: string;
+  motivoCancelamento?: string;
+  versaoAnteriorId?: string;
+  // Extensões Fase A - Retificação e Custódia (Aditivo e Opcional)
+  composicao?: ComposicaoCustodia;
+  statusContabil?: LancamentoStatusContabil;
+  retificadoPorId?: string;
+  estornoDeId?: string;
+  isExecucaoRepassePendente?: boolean;
+  competenciaOrigemRepasse?: string;
+  isAdiantamentoRepasse?: boolean;
+}
+
+export interface AutorizacaoRepasseInstitucional {
+  id: string;
+  filialId: string;
+  filialNome?: string;
+  mesReferencia: string;
+  valorObrigacao: number;
+  autorizadoPor: string;
+  autorizadoPorCargo: string;
+  autorizadoEm: string;
+  atoAutorizativo?: string;
+  status: 'AUTORIZADO' | 'LIQUIDADO' | 'CANCELADO';
+  liquidadoEm?: string;
+  liquidadoPor?: string;
+  despesaLiquidacaoId?: string;
+}
+
+export interface ExecutarRepassePendenteParams {
+  filialOrigemId: string;
+  filialOrigemNome: string;
+  mesReferencia: string;
+  dataExecucao?: string;
+  isAutorizado?: boolean;
+  autorizadoPor?: string;
+  valor: number;
+  meio: MeioFinanceiro;
+  formaPagamento: FormaPagamento;
+  usuarioId: string;
+  usuarioNome: string;
+  usuarioRole: UserRole;
+  comprovanteUrl?: string;
+  comprovantePath?: string;
+  comprovanteNome?: string;
+  comprovanteTipo?: string;
+  comprovanteEstado?: string;
+  parecer?: string;
+}
+
+export type ContaPagarStatus = 'Pendente' | 'Pago';
+
+export interface ContaPagar {
+  id: string;
+  fornecedor: string;
+  categoria: string;
+  descricao: string;
+  valor: number;
+  vencimento: string;
+  recorrencia: 'Nenhuma' | 'Mensal' | 'Semanal' | 'Anual';
+  situacao: ContaPagarStatus;
+  filialId: string;
+  pagoEm?: string;
+  criadoEm: string;
+}
+
+export type PrestacaoStatus = 'Pendente' | 'Aprovado' | 'Rejeitado';
+
+export type SituacaoPrestacao = 
+  | 'Em elaboração' 
+  | 'Em Elaboração — Pronta para Envio'
+  | 'Enviada' 
+  | 'Enviada — Aguardando Ciência Formal do Dirigente da Congregação'
+  | 'Em análise' 
+  | 'Aguardando Conferência Documental pela Sede'
+  | 'Em Conferência Documental pela Sede'
+  | 'Homologada pelo Dirigente' 
+  | 'Homologada pela Sede' 
+  | 'Rejeitada / Devolvida'
+  | 'Reaberta'
+  | 'Aguardando nova conferência/homologação';
+
+export type DirigenteCienciaStatus = 'Pendente' | 'Ciência Concedida' | 'Ciência Revogada';
+export type DirigenteAprovacaoStatus = 'Pendente' | 'Em Análise' | 'Homologado pelo Dirigente' | 'Aprovado' | 'Reprovado' | 'Aprovação Revogada';
+
+export interface AssinaturaDigitalInstitucional {
+  nome: string;
+  cargo: string; // Ex: 'Dirigente Local' | 'Pr. Presidente' | 'Admin / TI'
+  usuario: string; // Email ou ID do usuário
+  dataHora: string; // Ex: '23/07/2026 às 20:31:00'
+  unidadeId: string; // Filial/Congregação
+  deviceId: string;
+  sessionId: string;
+  dispositivo?: string; // Ex: 'Windows (Chrome)'
+  origem: 'WEB' | 'PWA' | 'API';
+  ip?: string;
+  hashSHA256?: string; // Integridade Criptográfica do Documento
+  motivoRevogacao?: string;
+}
+
+export interface HistoricoParecerDirigente {
+  versao: number;
+  parecer: string;
+  resultadoConferencia?: 'Homologo sem ressalvas' | 'Homologo com ressalvas' | 'Devolvo para correção';
+  documentosConferidos?: string[];
+  dirigente: string;
+  cargo?: string;
+  dataHora: string;
+  status: 'Substituído' | 'Vigente';
+  numeroHomologacao?: string;
+}
+
+export interface ReaberturaPrestacaoRequest {
+  id?: string;
+  solicitadoPor: string;
+  cargo: string;
+  dataHora: string;
+  justificativa: string;
+  descricaoAlteracao?: string;
+  status: 'Pendente' | 'Autorizada' | 'Aprovada' | 'Rejeitada' | 'Executada';
+  autorizadoPor?: string;
+  autorizadoEm?: string;
+  aprovadoPor?: string;
+  aprovadoEm?: string;
+  executadoPor?: string;
+  executadoEm?: string;
+}
+
+export interface TimelineEtapa {
+  id: string;
+  etapa: string;
+  descricao: string;
+  dataHora: string;
+  responsavel: string;
+  cargo: string;
+  status: 'concluido' | 'em_andamento' | 'pendente' | 'alerta';
+  detalhes?: string;
+}
+
+export interface DirigenteGovernancaState {
+  cienciaStatus: DirigenteCienciaStatus;
+  cienciaAssinatura?: AssinaturaDigitalInstitucional;
+  
+  aprovacaoStatus: DirigenteAprovacaoStatus;
+  aprovacaoAssinatura?: AssinaturaDigitalInstitucional;
+
+  numeroHomologacao?: string; // Ex: ADBRAS-HML-2026-000154
+
+  // Parecer do Dirigente Local
+  parecerDirigente?: string;
+  resultadoConferencia?: 'Homologo sem ressalvas' | 'Homologo com ressalvas' | 'Devolvo para correção';
+  documentosConferidos?: string[];
+  historicoPareceres?: HistoricoParecerDirigente[];
+
+  // Reprovação
+  motivoReprovacao?: string;
+  pendenciasReprovacao?: string;
+  providenciasReprovacao?: string;
+
+  // Reabertura
+  solicitacoesReabertura?: ReaberturaPrestacaoRequest[];
+
+  historicoRevogacoes?: Array<{
+    tipo: 'CIÊNCIA' | 'APROVAÇÃO';
+    motivo: string;
+    revogadoPor: string;
+    revogadoEm: string;
+    assinaturaAnterior: AssinaturaDigitalInstitucional;
+  }>;
+}
+
+export interface PrestacaoContas {
+  versaoCustodiaSnapshot?: number; // Versão otimista da custódia lida antes do cálculo do fechamento
+  id: string;
+  filialId: string;
+  mesReferencia: string; // 'YYYY-MM'
+  totalReceitas: number;
+  totalDespesas: number;
+  saldo: number;
+  status: PrestacaoStatus;
+  enviadoEm: string;
+  enviadoPor: string;
+  analisadoEm?: string;
+  analisadoPor?: string;
+  homologadoSedePor?: string;
+  homologadoSedeEm?: string;
+  observacoes?: string;
+  parecerSede?: string;
+  // Ciência e Visto do Dirigente Local (Retrocompatibilidade)
+  vistoDirigenteLocal?: boolean;
+  dataVistoDirigente?: string;
+  dirigenteNomeVisto?: string;
+  // Estrutura Completa Governança Versão 1.1
+  governancaDirigente?: DirigenteGovernancaState;
+  versao?: number; // Ex: 1, 2, 3...
+  situacao?: SituacaoPrestacao;
+  protocolo?: string; // Ex: #ST-202608-FILIAL_01-9842
+  governanceSchemaVersion?: string; // Ex: '1.1'
+  numeroHomologacao?: string; // Ex: ADBRAS-PB-HML-2026-000154
+  hashSHA256?: string; // Selo Criptográfico de Integridade (SHA-256)
+  saldoInicial?: number;
+  fechamentoId?: string;
+  hashIntegridade?: string;
+  versaoFechamento?: number;
+  historicoVersoes?: Array<{
+    versao: number;
+    dataHora: string;
+    alteradoPor: string;
+    motivo?: string;
+    hashSHA256: string;
+    numeroHomologacao?: string;
+    statusRotulo?: string; // Ex: 'Substituído pela versão 3' | 'Arquivado' | 'Documento Vigente'
+    dispositivo?: string;
+  }>;
+}
+
+export type AuditPersistenceStatus =
+  | 'REMOTE_CONFIRMED'
+  | 'LOCAL_ONLY_UNCONFIRMED'
+  | 'FAILED'
+  | 'INDETERMINATE';
+
+export interface AuditWriteResult {
+  ok: boolean;
+  confirmedRemote: boolean;
+  status: AuditPersistenceStatus;
+  error?: string;
+  log: AuditoriaLog;
+}
+
+export interface AuditoriaLog {
+  id: string;
+  usuario: string;
+  role: UserRole | '';
+  data: string; // 'YYYY-MM-DD'
+  hora: string; // 'HH:MM:SS'
+  ip: string;
+  acao: string;
+  eventCode?: string; // Ex: 'LOCAL_MANAGER_ACK', 'LOCAL_MANAGER_APPROVAL', etc.
+  origin?: string; // 'WEB' | 'PWA' | 'API'
+  filialId?: string;
+  motivo?: string;
+  erpVersion?: string; // Ex: '1.1.0-RC1'
+  /** Metadado de persistência do write; não reescreve histórico antigo. */
+  persistenceStatus?: AuditPersistenceStatus;
+  persistenceError?: string;
+}
+
+export interface OrcamentoCategoria {
+  categoria: string;
+  limiteAnual: number;
+}
+
+export interface OrcamentoAnual {
+  id: string;
+  ano: number;
+  filialId: string;
+  categorias: OrcamentoCategoria[];
+}
+
+export interface TransacaoBancaria {
+  id: string;
+  data: string;
+  descricao: string;
+  documento?: string;
+  valor: number;
+  tipo: 'Entrada' | 'Saída';
+  status: 'Pendente' | 'Conciliado';
+  categoriaSugerida?: string;
+}
+
+export type PatrimonioSituacao = 'Ativo' | 'Manutenção' | 'Baixado';
+
+export type EstadoConservacaoBem = 
+  | 'Não avaliado'
+  | 'Novo'
+  | 'Excelente'
+  | 'Bom'
+  | 'Regular'
+  | 'Danificado'
+  | 'Sucata';
+
+export interface Patrimonio {
+  id: string;
+  codigoPatrimonial: string;
+  tombamento?: string;
+  descricao: string;
+  categoria: string;
+  filialId: string; // Unidade: SEDE ou FILIAL_01...FILIAL_20
+  departamento: string;
+  dataAquisicao: string;
+  valorAquisicao: number;
+  situacao: PatrimonioSituacao;
+  
+  // Tríade de Integridade e Fé Pública do Estado Físico (R04-E)
+  estadoConservacao?: EstadoConservacaoBem;
+  dataUltimaAvaliacao?: string;
+  avaliadoPor?: string;
+
+  observacoes?: string;
+  criadoEm: string;
+  atualizadoEm?: string;
+  fotoUrl?: string;
+  fotoPath?: string;
+  // Novos campos para Rastreabilidade e Auditoria
+  numeroSerie?: string; // Service Tag / Chave de Serial
+  despesaId?: string; // ID da despesa de origem (se houver)
+  fornecedor?: string; // Fornecedor/credor do bem
+  comprovanteUrl?: string; // URL da nota fiscal/recibo herdado
+  comprovanteNome?: string; // Nome amigável do anexo herdado
+  comprovantePath?: string; // Path canônico no Storage privado
+  
+  // Detalhes do Responsável pelo Bem
+  responsavel?: string;
+  responsavelCargo?: string;
+  responsavelTelefone?: string;
+  dataEntrega?: string;
+  termoResponsabilidadeUrl?: string;
+  termoResponsabilidadeNome?: string;
+
+  // Localização Física Detalhada
+  predio?: string;
+  sala?: string;
+  armario?: string;
+  prateleira?: string;
+
+  // Fotos do Patrimônio (Até 5 Imagens)
+  fotoFrenteUrl?: string;
+  fotoTraseiraUrl?: string;
+  fotoNumeroSerieUrl?: string;
+  fotoEtiquetaUrl?: string;
+  fotoExtraUrl?: string;
+  
+  // Histórico de Transferências Patrimoniais
+  transferencias?: PatrimonioTransferencia[];
+  
+  // Controle de Empréstimos entre Filiais
+  emprestimos?: PatrimonioEmprestimo[];
+  emprestimoAtivo?: PatrimonioEmprestimo;
+
+  fotos?: PatrimonioFoto[];
+
+  // Ciência e Visto do Dirigente Local (Congregação)
+  vistoDirigenteLocal?: boolean;
+  dataVistoDirigente?: string;
+  dirigenteNomeVisto?: string;
+  governancaDirigente?: DirigenteGovernancaState;
+}
+
+export interface PatrimonioFoto {
+  id: string;
+  patrimonioId: string;
+  igrejaId: string;
+  storagePath: string;
+  fotoUrl?: string;
+  criadoEm: string;
+  criadoPor?: string;
+}
+
+export type EmprestimoStatus = 'Ativo' | 'Devolvido' | 'Atrasado';
+
+export interface PatrimonioEmprestimo {
+  id: string;
+  patrimonioId: string;
+  filialOrigemId: string; // Filial que possui o bem originalmente
+  filialDestinoId: string; // Filial que está pegando emprestado
+  responsavelDestino: string; // Quem retirou/recebeu na congregação destino
+  destinoTelefone?: string;
+  dataEmprestimo: string; // 'YYYY-MM-DD'
+  dataPrevisaoDevolucao: string; // 'YYYY-MM-DD'
+  dataDevolucao?: string; // 'YYYY-MM-DD'
+  status: EmprestimoStatus;
+  motivo: string;
+  observacoes?: string;
+  criadoEm: string;
+  criadoPor: string;
+}
+
+export interface PatrimonioTransferencia {
+  id: string;
+  patrimonioId: string;
+  origemResponsavel: string;
+  origemCargo?: string;
+  destinoResponsavel: string;
+  destinoCargo?: string;
+  destinoTelefone?: string;
+  motivo: string;
+  dataTransferencia: string; // 'YYYY-MM-DD'
+  documentoUrl?: string;
+  documentoNome?: string;
+  criadoEm: string;
+}
+
+export type InventarioStatus = 'Aberto' | 'Finalizado';
+export type InventarioBemStatus = 'Pendente' | 'Conferido' | 'Não Encontrado' | 'Divergente';
+
+export interface InventarioBem {
+  patrimonioId: string;
+  codigoPatrimonial: string;
+  descricao: string;
+  categoria: string;
+  filialId: string;
+  departamento: string;
+  responsavel?: string;
+  status: InventarioBemStatus;
+  observacoes?: string;
+  dataVerificacao?: string;
+  verificadoPor?: string;
+}
+
+export interface InventarioAnual {
+  id: string;
+  titulo: string; // Ex: "Inventário 2026"
+  ano: number;
+  dataInicio: string; // 'YYYY-MM-DD'
+  dataFim?: string; // 'YYYY-MM-DD'
+  status: InventarioStatus;
+  bens: InventarioBem[];
+  criadoEm: string;
+  criadoPor: string;
+}
+
+// ==========================================
+// HML-C-003-R01: MOTOR DE REPASSE INSTITUCIONAL PREVENTIVO
+// ==========================================
+
+export interface RegraRepasseFilial {
+  filialId: string;
+  aliquota: number; // Ex: 30 (%)
+  isento: boolean; // true se alíquota for 0%
+  motivoExcepcional?: string; // Ex: "Reforma estrutural do templo local"
+  atoAutorizativo?: string; // Ex: "Portaria Presidencial Nº 014/2026"
+  autorizadoPor: string; // Ex: "Pr. Presidente / Tesoureiro Geral Sede"
+  vigenciaInicio: string; // "YYYY-MM-DD"
+  vigenciaFim?: string; // "YYYY-MM-DD" (ou undefined para vigência contínua)
+}
+
+export type StatusRepasse = 
+  | 'PENDENTE'              // 🔴 Repasse devido e nenhum pagamento efetuado
+  | 'PARCIALMENTE_PAGO'     // 🟡 Parte do repasse foi transferida, resta saldo
+  | 'QUITADO'               // 🟢 Repasse integralmente transferido (100%)
+  | 'CREDITO_ANTECIPADO'    // 🔵 Congregação transferiu a maior; saldo credor gerado
+  | 'ISENTO';               // ⚪ Congregação isenta por ato da Presidência
+
+export interface RepasseCalculoResult {
+  competencia: string; // "YYYY-MM"
+  filialId: string;
+  
+  // 1. Receitas e Base Elegível
+  totalReceitasBrutas: number;
+  baseElegivelRepasse: number;
+  totalReceitasIsentas: number;
+  
+  // 2. Regra Regimental Aplicada
+  aliquotaAplicada: number;
+  isento: boolean;
+  motivoIsencao?: string;
+  atoAutorizativo?: string;
+  
+  // 3. Montantes do Repasse
+  repasseConstituido: number; // Base * Aliquota
+  creditoAnteriorCompensado: number; // Crédito vindo de competência anterior
+  repasseDevidoLiquido: number; // Max(0, Constituído - CréditoAnterior)
+  
+  // 4. Baixas / Transferências do Mês
+  repasseJaPago: number; // Transferências efetivamente realizadas para a Sede
+  creditoCompensadoNoMes: number; // Consumos líquidos do ledger formal na competência
+  repasseLiquidadoTotal: number; // Transferências + créditos compensados
+  
+  // 5. Saldos Finais
+  repasseAPagar: number; // Max(0, DevidoLíquido - JáPago)
+  saldoCredorGerado: number; // Max(0, JáPago - DevidoLíquido)
+  status: StatusRepasse;
+  
+  // 6. Impacto na Disponibilidade Econômica
+  saldoFinanceiroCaixaEBancos: number;
+  contasPagarPendentes: number;
+  disponivelReal: number; // SaldoFinanceiro - ContasPagar - RepasseAPagar
+  alertaCaixaComprometido: boolean; // true se DisponivelReal < 0
+  deficitDisponibilidade: number; // Se alerta ativo, o valor negativo absoluto
+}
+
+/**
+ * Entidade de Solicitação Formal de Retificação (Fase A - Protocolo GATE-V14-SPEC-001)
+ */
+export interface SolicitacaoRetificacao {
+  id: string;                   // 'ret_' + timestamp + hash
+  filialId: string;             // Congregação de origem
+  tipoLancamento: 'RECEITA' | 'DESPESA';
+  lancamentoOriginalId: string; // ID do registro L1
+  
+  // Auditoria do Solicitante Local
+  solicitanteId: string;
+  solicitanteNome: string;
+  solicitanteCargo: string;
+  dataSolicitacao: string;      // ISO 8601
+  motivoErro: string;           // Justificativa detalhada obrigatória
+  
+  // Proposta retificada exata (sem edição silenciosa)
+  dadosPropostos: {
+    valorTotal: number;
+    categoria: string;
+    descricao: string;
+    formaPagamento: FormaPagamento;
+    meioFinanceiro?: MeioFinanceiro;
+    composicao?: ComposicaoCustodia;
+    fornecedorOuDizimista?: string;
+    cultoOuEvento?: string;
+    dataCompetencia?: string;
+  };
+  
+  status: 'PENDENTE' | 'APROVADA' | 'RECUSADA';
+  
+  // Auditoria da Homologação Sede
+  analisadoPorId?: string;
+  analisadoPorNome?: string;
+  dataAnalise?: string;
+  parecerSede?: string;
+  motivoRecusa?: string;
+  
+  // Rastreabilidade Imutável da Tríade
+  lancamentoEstornoId?: string; // ID do registro E1 (estorno gerado)
+  lancamentoNovoId?: string;    // ID do registro L2 (retificado gerado)
+}
+
+/**
+ * Entidade de Transferência Interna de Custódia (Fase E - Protocolo GATE-V14-SPEC-001)
+ * Impacto contábil líquido nulo: ΔReceita = 0, ΔDespesa = 0, ΔResultado = 0, ΔRepasse = 0
+ */
+export interface MovimentacaoCustodia {
+  id: string;                    // 'cust_' + timestamp + hash
+  filialId: string;              // Congregação de custódia
+  tipo: 'DEPOSITO' | 'SANGRIA' | 'RETIRADA_SUPRIMENTO'; 
+  // DEPOSITO: Caixa Físico -> Conta Bancária
+  // RETIRADA_SUPRIMENTO / SANGRIA: Conta Bancária -> Caixa Físico
+  origem: MeioFinanceiro;        // 'CAIXA_FISICO' | 'CONTA_BANCARIA'
+  destino: MeioFinanceiro;       // 'CONTA_BANCARIA' | 'CAIXA_FISICO'
+  valor: number;
+  data: string;                  // YYYY-MM-DD
+  finalidade: string;            // 'Depósito arrecadação', 'Suprimento de troco/fundo', 'Fundo de emergência', etc.
+  observacoes?: string;
+  comprovanteUrl?: string;
+  comprovanteNome?: string;
+  criadoEm: string;              // ISO 8601
+  criadoPorId: string;
+  criadoPorNome: string;
+  criadoPorCargo?: string;
+  saldoFisicoAnterior?: number;
+  saldoFisicoPosterior?: number;
+  saldoBancarioAnterior?: number;
+  saldoBancarioPosterior?: number;
+  status?: 'EFETIVADO' | 'CANCELADO';
+  /** Marcador local: movimento ainda não confirmado no SSOT e que não pode compor saldo oficial. */
+  sincronizacao?: 'PENDENTE' | 'SINCRONIZADO';
+}
+
+/**
+ * Entidade de Determinação e Transferência Emergencial para a Sede (HML-2026-074)
+ * Fluxo institucional canônico: PRESIDÊNCIA/MESA DIRETORA DETERMINA/SOLICITA → CONGREGAÇÃO RECEBE → TESOUREIRO EXECUTA → SEDE/PRESIDÊNCIA CONFIRMA RECEBIMENTO
+ */
+export type StatusTransferenciaEmergencial = 
+  | 'DETERMINADA' 
+  | 'PENDENTE_EXECUCAO' 
+  | 'EXECUTADA_CONGREGACAO' 
+  | 'ENVIADA_SEDE' 
+  | 'RECEBIDA_SEDE' 
+  | 'CONCLUIDA'
+  | 'PENDENTE' 
+  | 'APROVADA' 
+  | 'RECUSADA' 
+  | 'EFETIVADA';
+
+export interface TransferenciaEmergencialSede {
+  id: string;                    // 'emg_' + timestamp + hash
+  filialId: string;              // Congregação de origem (executora)
+  valor: number;
+  finalidade: string;            // Justificativa / Determinação institucional
+  origem: MeioFinanceiro;        // 'CAIXA_FISICO' | 'CONTA_BANCARIA'
+  destino: 'SEDE';               // Destino institucional
+  status: StatusTransferenciaEmergencial;
+  
+  // Determinação Institucional (Presidência / Mesa Diretora da Sede)
+  determinadoPorId?: string;
+  determinadoPorNome?: string;
+  determinadoPorCargo?: string;
+  determinadoEm?: string;        // ISO 8601
+  instrucoesSede?: string;       // Instruções bancárias / chave PIX / prazos da Sede
+  
+  // Solicitante Local (Legado / Compatibilidade)
+  solicitadoPorId?: string;
+  solicitadoPorNome?: string;
+  solicitadoPorCargo?: string;
+  solicitadoEm?: string;          // ISO 8601
+  
+  // Homologação / Confirmação de Recebimento pela Sede
+  aprovadoPorId?: string;
+  aprovadoPorNome?: string;
+  aprovadoPorCargo?: string;
+  aprovadoEm?: string;
+  parecerSede?: string;
+  motivoRecusa?: string;
+  
+  // Efetivação / Execução Financeira pelo Tesoureiro da Congregação
+  efetivadoPorId?: string;
+  efetivadoPorNome?: string;
+  efetivadoPorCargo?: string;
+  efetivadoEm?: string;
+  despesaId?: string;            // ID do lançamento contábil gerado
+  
+  // Comprovante
+  comprovanteUrl?: string;
+  comprovanteNome?: string;
+  comprovantePath?: string;
+  
+  // Rastreabilidade de Saldos de Custódia
+  saldoOrigemAnterior?: number;
+  saldoOrigemPosterior?: number;
+}
+
+/**
+ * Entidade de Fechamento / Conferência de Culto (HML-2026-051)
+ * Conferência rápida e fechamento de sessão de culto (Dinheiro + PIX)
+ */
+export type StatusFechamentoCulto = 'PENDENTE_VALIDACAO' | 'VALIDADO' | 'CONFERIDO_SEM_LANCAMENTO' | 'CANCELADO';
+
+export interface FechamentoCulto {
+  id: string;                      // 'culto_' + timestamp + hash
+  filialId: string;                // Congregação
+  data: string;                    // YYYY-MM-DD
+  identificacaoCulto: string;      // Ex: "Culto de Celebração - Domingo Noite", "Culto de Ensino", etc.
+  
+  // Valores declarados na contagem física/eletrônica da sessão
+  valorDinheiro: number;           // Caixa Físico (espécie)
+  valorPix: number;                // Bancário (PIX recebido no culto)
+  valorTotal: number;              // valorDinheiro + valorPix
+  
+  observacoes?: string;
+  comprovanteUrl?: string;
+  comprovanteNome?: string;
+  comprovantePath?: string;
+  
+  // Operador do Fechamento (Tesoureiro)
+  fechadoPorId: string;
+  fechadoPorNome: string;
+  fechadoPorCargo?: string;
+  fechadoEm: string;               // ISO 8601
+  
+  // Validador / Co-signatário (Dirigente Local / Pastor / Sede)
+  validadoPorId?: string;
+  validadoPorNome?: string;
+  validadoPorCargo?: string;
+  validadoEm?: string;
+  
+  status: StatusFechamentoCulto;
+  
+  // Modo de Operação Contábil (Governança SSOT)
+  modoContabil: 'CONFERENCIA_RECEITAS_EXISTENTES' | 'NOVOS_LANCAMENTOS_GERADOS';
+  
+  // Vínculos de Receitas Oficiais
+  receitasVinculadasIds?: string[];
+  receitaDinheiroId?: string;
+  receitaPixId?: string;
+  
+  // Divergências apuradas se modo CONFERENCIA_RECEITAS_EXISTENTES
+  divergenciaDinheiro?: number;
+  divergenciaPix?: number;
+  divergenciaTotal?: number;
+}
+
+/**
+ * Entidade de Repasse Institucional Recebido pela Sede (HML-2026-079)
+ * Rastreabilidade da entrada na Conta Própria da Sede sem criação de receita operacional duplicada.
+ */
+export interface RepasseInstitucionalRecebido {
+  id: string;                       // 'rep_rec_' + timestamp + hash
+  filialOrigemId: string;
+  filialOrigemNome: string;
+  mesReferencia: string;            // 'YYYY-MM'
+  valor: number;
+  meio: MeioFinanceiro;             // 'CONTA_BANCARIA' | 'CAIXA_FISICO'
+  dataRecebimento: string;          // 'YYYY-MM-DD'
+  recebidoPorId: string;
+  recebidoPorNome: string;
+  recebidoPorRole: UserRole;
+  parecer?: string;
+  idempotencyKey?: string;
+  criadoEm: string;                 // ISO 8601
+}
+
+/**
+ * Status do Fechamento Financeiro Mensal por Unidade (HML-SED-008-R2 - ETAPA 6)
+ */
+export type StatusFechamentoFinanceiro = 'EM_ABERTO' | 'FECHADO' | 'EM_RETIFICACAO';
+
+/**
+ * Revisão de Transporte de Saldo entre Competências (M -> M+1)
+ */
+export interface RevisaoTransporteSaldo {
+  pendente: boolean;
+  saldoAnteriorTransportado: number;
+  novoSaldoTransportado: number;
+  detectadoEm: string;
+  reconciliadoEm?: string;
+  reconciliadoPor?: string;
+  motivoRevisao?: string;
+}
+
+/**
+ * Informações Gerenciais de Repasse consumidas pelo Fechamento (Somente Leitura)
+ * Extensão de integridade documental HML-EXEC-REPASSE-EXCECOES-001 (Fase 2)
+ */
+export interface FechamentoRepasseInfo {
+  baseCalculo?: number;
+  aliquotaPadrao?: number; // 30 (%) [Extensão HML-EXEC-REPASSE-EXCECOES-001]
+  percentualAplicado?: number;
+  repasseDevido: number;
+  repasseEfetivamentePago: number;
+  pendenciaExistente: number;
+  excecaoId?: string; // UUID em public.excecoes_repasse [Extensão HML-EXEC-REPASSE-EXCECOES-001]
+  atoAutorizativo?: string; // "Portaria Presidencial Nº 014/2026" [Extensão HML-EXEC-REPASSE-EXCECOES-001]
+}
+
+/**
+ * Fechamento Financeiro Mensal por Unidade (HML-SED-008-R2 - ETAPA 6)
+ * Snapshot gerencial auditável com versionamento imutável.
+ * Não duplica o SSOT e nunca cria lançamentos financeiros artificiais.
+ */
+export interface FechamentoFinanceiroUnidade {
+  id: string;
+  unidadeId: string;
+  competencia: string; // Formato 'YYYY-MM'
+  versao: number;
+  vigente: boolean;
+
+  saldoInicialTransportado: number;
+  totalEntradas: number;
+  totalSaidas: number;
+  saldoFinalApurado: number;
+
+  statusFechamento: StatusFechamentoFinanceiro;
+
+  composicaoCustodiaFinal?: {
+    caixa: number;
+    banco: number;
+  };
+
+  fechadoEm?: string;
+  fechadoPor?: string;
+  hashIntegridade?: string;
+
+  revisaoTransporte?: RevisaoTransporteSaldo;
+
+  // Informações gerenciais de repasse (sem mutação do SSOT)
+  repasseInfo?: FechamentoRepasseInfo;
+  baseElegivelRepasse?: number;
+  repasseDevido?: number;
+  repassePago?: number;
+  repassePendente?: number;
+  despesasOperacionaisTotal?: number;
+  transferenciasEmergenciaisTotal?: number;
+
+  // Metadados adicionais de auditoria
+  criadoEm: string;
+  atualizadoEm: string;
+  motivoRetificacao?: string;
+  versaoAnterior?: number;
+  hashAnterior?: string;
+  solicitacaoFormalId?: string;
+  homologacaoAnterior?: string;
+
+  // Governança Institucional Própria da Sede (HML-SED)
+  statusGovernancaSede?: 
+    | 'EM_ELABORACAO'
+    | 'AGUARDANDO_HOMOLOGACAO_INSTITUCIONAL'
+    | 'AGUARDANDO_VISTO_PRESIDENTE'
+    | 'AGUARDANDO_CONSELHO_FISCAL'
+    | 'HOMOLOGADO'
+    | 'HOMOLOGADO_COM_RESSALVAS'
+    | 'DEVOLVIDO_CORRECAO';
+  vistoPresidente?: {
+    usuario: string;
+    papel: string;
+    dataHora: string;
+    hashFechamento: string;
+  };
+  parecerConselhoFiscal?: {
+    situacao: 'FAVORAVEL' | 'FAVORAVEL_COM_RESSALVAS' | 'DEVOLVIDO';
+    usuario: string;
+    papel: string;
+    dataHora: string;
+    observacoes?: string;
+    hashFechamento: string;
+  };
+}
+
+/**
+ * Posição Financeira Inicial Certificada (SSOT: public.saldos_iniciais_certificados)
+ * Representa a posição inicial auditada e certificada da congregação no momento de entrada no ERP.
+ * Não é receita, não é despesa, não é repasse e não é movimentação corrente.
+ */
+export interface SaldoInicialCertificado {
+  id: string;
+  igreja_id: string;
+  saldo_inicial_caixa: number;
+  saldo_inicial_banco: number;
+  // O banco permite NULL, mas os leitores SSOT rejeitam certificados sem total.
+  saldo_inicial_total?: number;
+  data_certificacao: string;
+  competencia_entrada: string;
+  competencia_origem?: string;
+  // Colunas reais de public.saldos_iniciais_certificados.
+  tipo_origem_saldo?: 'SALDO_TRANSPORTADO_COMPETENCIA_ANTERIOR' | null;
+  status_certificacao?: 'CERTIFICADO';
+  evidencia_tipo?: string;
+  evidencia_ref?: string;
+  evidencia_data?: string;
+  evidencia_url?: string;
+  protocolo?: string;
+  informado_por?: string;
+  informado_em?: string;
+  certificador_id?: string;
+  motivo?: string;
+  historico_retificacoes?: unknown[];
+  created_at?: string;
+  updated_at?: string;
+  /** @deprecated Campo legado de modelos anteriores; não corresponde a coluna do SSOT. */
+  tipo_registro?: string;
+  /** @deprecated Campo legado de apresentação; não corresponde a coluna do SSOT. */
+  parecer?: string;
+}
+
+/**
+ * Abertura Financeira de Implantação / Marco Zero da Unidade
+ * Representa a posição patrimonial inicial certificada no momento de entrada no ERP.
+ * Não é receita, não é despesa, não é repasse e não é fechamento histórico.
+ */
+export interface AberturaFinanceiraUnidade {
+  id: string; // Ex: 'ABERTURA-FILIAL_10-202609'
+  unidadeId: string; // 'FILIAL_10'
+  competenciaInicio: string; // '2026-09'
+  dataBase: string; // '2026-09-14'
+
+  // A. Posição Financeira Certificada na Data-Base
+  posicaoCertificada: {
+    caixaFisico: number; // R$ 57.30 (Cofre Local em Espécie)
+    bancoCustodiaSede: number; // R$ 569.13 (Recurso sob Custódia Bancária da Sede)
+    totalCertificado: number; // R$ 626.43 (Posição Total Certificada)
+  };
+
+  // B. Composição Documental Informada
+  composicaoInformada: {
+    saldoAnteriorDeclarado: number; // R$ 56.89 (Saldo anterior histórico declarado)
+    recursosCustodiaDeclarados: number; // R$ 569.13 (Recursos sob custódia declarados)
+    somaComponentes: number; // R$ 626.02 (Soma documental de partida)
+  };
+
+  // C. Divergência em Reconciliação
+  divergenciaReconciliacao: {
+    valorDivergente: number; // R$ 0.41 (Divergência entre R$ 626,43 e R$ 626,02)
+    status: 'PENDENTE_DOCUMENTACAO' | 'RECONCILIADO' | 'IDENTIFICADO_ENCERRADO';
+    origemIdentificada?: string;
+    evidenciaRef?: string;
+    tratamento?: string;
+    notaAuditoria: string;
+  };
+
+  // D. Governança e Rastreabilidade
+  tipoAbertura: 'MARCO_ZERO_IMPLANTACAO' | 'MIGRACAO_SISTEMA' | 'RESET_TOTAL_OPERACIONAL' | 'PENDENTE_CERTIFICACAO';
+  protocoloCertificacao: string; // Ex: 'CERT-MZ-NR-20260914'
+  certificadoPor: string; // Ex: 'Presbitério / Tesouraria Geral Sede'
+  certificadoEm: string; // Timestamp ISO
+  laudoPericialRef?: string; // Ex: 'D-DAY-001-2026'
+  status: 'HOMOLOGADO_SEDE' | 'EM_ANALISE';
+  ativo: boolean;
+
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+/**
+ * Convite Institucional Centralizado e Criptografado (HML-SEC-COR-002)
+ * Fonte central de verdade para governança de identidades e onboarding.
+ */
+export type StatusConviteInstitucional = 'Pendente' | 'Aceito' | 'Cancelado' | 'Expirado';
+
+export interface ConviteInstitucional {
+  id: string;
+  email: string;
+  role: UserRole;
+  filialId: string;
+  tokenHash: string; // Hash SHA-256 (o token em claro NUNCA é persistido)
+  expiresAt: string; // ISO 8601 (24 horas)
+  used: boolean;
+  usedAt?: string;
+  status: StatusConviteInstitucional;
+  environment: 'HML' | 'PROD';
+  criadoPor: string;
+  criadoEm: string;
+}
+
+/**
+ * SSOT Canônico de Exceções Regimentais de Repasse Institucional (HML-EXEC-REPASSE-EXCECOES-001)
+ * Mapeamento fiel da tabela relacional public.excecoes_repasse
+ */
+export type StatusExcecaoRepasse = 'AUTORIZADA' | 'REVOGADA' | 'EXPIRADA' | 'SUBSTITUIDA';
+
+export interface ExcecaoRepasse {
+  id: string; // UUID
+  igrejaId: string; // FK public.igrejas(id)
+  competenciaInicio: string; // 'YYYY-MM'
+  competenciaFim: string; // 'YYYY-MM'
+  aliquotaExcepcional: number; // 0 <= x < 30
+  status: StatusExcecaoRepasse;
+  atoAutorizativo: string; // Ex: "Portaria Presidencial Nº 014/2026"
+  motivoExcepcional: string; // Justificativa formal
+  autorizadoPorUid: string; // UUID auth.users
+  autorizadoPorNome: string; // Nome snapshot
+  autorizadoPorRole: 'PASTOR'; // Cargo snapshot
+  dataAutorizacao: string; // ISO 8601
+  revogadoEm?: string; // ISO 8601
+  revogadoPorUid?: string; // UUID auth.users
+  revogadoPorNome?: string;
+  motivoRevogacao?: string;
+  documentoUrl?: string;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface SalvarExcecaoRepasseDTO {
+  igrejaId: string;
+  competenciaInicio: string;
+  competenciaFim: string;
+  aliquotaExcepcional: number;
+  atoAutorizativo: string;
+  motivoExcepcional: string;
+  autorizadoPorUid: string;
+  autorizadoPorNome: string;
+  autorizadoPorRole: 'PASTOR';
+  documentoUrl?: string;
+}
+
+export interface ExcecaoRepasseVigenteResult {
+  igrejaId: string;
+  competencia: string;
+  aliquota: number; // 30 padrão regimental se não houver exceção; 0 para SEDE; X para exceção
+  isento: boolean;
+  excecaoFormal?: ExcecaoRepasse;
+  motivoRegra: string;
+  origemRegra: 'ESTATUTO_REGIMENTAL_SEDE' | 'PORTARIA_PRESIDENCIAL_EXCECAO' | 'PADRAO_REGIMENTAL_30';
+}
+
+

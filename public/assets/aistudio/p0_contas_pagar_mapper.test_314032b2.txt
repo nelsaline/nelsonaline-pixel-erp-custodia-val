@@ -1,0 +1,330 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const h = vi.hoisted(() => {
+  const IDENTIDADE_PATCH = {
+    id: 'usr_patch_cp',
+    uid: 'usr_patch_cp',
+    nome: 'Tesouraria Patch',
+    email: 'patch@adbras.org.br',
+    perfil: 'ADMIN',
+    igreja_id: 'SEDE',
+    ativo: true
+  };
+
+  const getSessionMock = vi.fn();
+  const fromMock = vi.fn();
+
+  const builderIdentidade = () => ({
+    select: vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue({ data: [{ ...IDENTIDADE_PATCH }], error: null })
+      })
+    })
+  });
+
+  return { IDENTIDADE_PATCH, getSessionMock, fromMock, builderIdentidade };
+});
+
+vi.mock('../lib/supabase', () => ({
+  isSupabaseConfigured: true,
+  supabase: {
+    auth: {
+      getSession: h.getSessionMock
+    },
+    from: h.fromMock
+  }
+}));
+
+import { databaseService, safeStorage } from '../lib/databaseService';
+import { ContaPagar } from '../types';
+
+const makeContaPagar = (overrides: Partial<ContaPagar> = {}): ContaPagar => ({
+  id: 'cp_test_001',
+  fornecedor: 'Fornecedor A',
+  categoria: 'Operacional',
+  descricao: 'Conta original',
+  valor: 100,
+  vencimento: '2026-12-10',
+  recorrencia: 'Nenhuma',
+  situacao: 'Pendente',
+  filialId: 'SEDE',
+  criadoEm: '2026-12-01T10:00:00.000Z',
+  ...overrides
+});
+
+const mockSupabaseUpdate = (captured: { payload: any; id?: string }) => {
+  const fakeUpdate = vi.fn().mockImplementation((payload: any) => {
+    captured.payload = payload;
+    return {
+      eq: vi.fn().mockImplementation((_col: string, id: string) => {
+        captured.id = id;
+        return {
+          select: vi.fn().mockResolvedValue({ data: [{ id }], error: null })
+        };
+      })
+    };
+  });
+
+  h.fromMock.mockImplementation((table: string) => {
+    if (table === 'usuarios') return h.builderIdentidade();
+    if (table === 'contas_pagar') return { update: fakeUpdate };
+    throw new Error(`[TEST MOCK] Tabela inesperada: ${table}`);
+  });
+
+  return fakeUpdate;
+};
+
+const setupBaseMocks = () => {
+  h.getSessionMock.mockResolvedValue({
+    data: { session: { user: { id: 'usr_patch_cp', email: 'patch@adbras.org.br' } } },
+    error: null
+  });
+  h.fromMock.mockImplementation((table: string) => {
+    if (table === 'usuarios') return h.builderIdentidade();
+    throw new Error(`[TEST MOCK] Tabela inesperada: ${table}`);
+  });
+};
+
+describe('P0 Contas a Pagar - mapper patch isolado (M01-M11)', () => {
+  beforeEach(() => {
+    safeStorage.clear();
+    vi.clearAllMocks();
+    setupBaseMocks();
+  });
+
+  it('M01: mapper inclui apenas campos explicitamente fornecidos', async () => {
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([makeContaPagar()]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    await databaseService.updateContaPagar('cp_test_001', { descricao: 'Nova descrição', valor: 250 });
+
+    expect(captured.payload).toEqual({ descricao: 'Nova descrição', valor: 250 });
+  });
+
+  it('M02: mapper omite propriedades ausentes e undefined', async () => {
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([makeContaPagar()]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    await databaseService.updateContaPagar('cp_test_001', { fornecedor: 'B', categoria: undefined, pagoEm: undefined });
+
+    expect(captured.payload).toEqual({ fornecedor: 'B' });
+    expect(captured.payload).not.toHaveProperty('categoria');
+    expect(captured.payload).not.toHaveProperty('pago_em');
+  });
+
+  it('M03: mapper rejeita null em fornecedor', async () => {
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([makeContaPagar()]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    const updateSpy = mockSupabaseUpdate(captured);
+    const events: any[] = [];
+    const unsub = databaseService.subscribe((e) => events.push(e));
+
+    await expect(databaseService.updateContaPagar('cp_test_001', {
+      fornecedor: null as any
+    })).rejects.toThrow(/não aceita null no patch/i);
+
+    unsub();
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')[0].fornecedor).toBe('Fornecedor A');
+    expect(events).toHaveLength(0);
+  });
+
+  it('M03-A: aceita descricao null em conta Pendente', async () => {
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([makeContaPagar()]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    await databaseService.updateContaPagar('cp_test_001', {
+      descricao: null as any
+    });
+
+    expect(captured.payload).toEqual({ descricao: null });
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')[0].descricao).toBeNull();
+  });
+
+  it('M03-B: aceita descricao null em conta Pago', async () => {
+    const original = makeContaPagar({
+      situacao: 'Pago',
+      pagoEm: '2026-12-05'
+    });
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([original]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    await databaseService.updateContaPagar('cp_test_001', {
+      descricao: null as any
+    });
+
+    expect(captured.payload).toEqual({ descricao: null });
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')[0].descricao).toBeNull();
+  });
+
+  it('M03-C: aceita pagoEm null em conta Pendente', async () => {
+    const original = makeContaPagar({ pagoEm: '2026-12-05' });
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([original]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    await databaseService.updateContaPagar('cp_test_001', {
+      pagoEm: null as any
+    });
+
+    expect(captured.payload).toEqual({ pago_em: null });
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')[0].pagoEm).toBeNull();
+  });
+
+  it('M04: mapper mapeia filialId -> filial_id e pagoEm -> pago_em', async () => {
+    safeStorage.setItem('st_competencia_ativa', '2026-12');
+    safeStorage.setItem('st_competencia_manual_set', 'true');
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([makeContaPagar()]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    await databaseService.updateContaPagar('cp_test_001', { filialId: 'SEDE', pagoEm: '2026-12-05' });
+
+    expect(captured.payload).toEqual({ filial_id: 'SEDE', pago_em: '2026-12-05' });
+    expect(captured.payload).not.toHaveProperty('filialId');
+    expect(captured.payload).not.toHaveProperty('pagoEm');
+  });
+
+  it('M05: rejeita criadoEm no PATCH sem chamada remota nem alteração do cache', async () => {
+    const original = makeContaPagar();
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([original]));
+    const updateSpy = vi.fn();
+    h.fromMock.mockImplementation((table: string) => {
+      if (table === 'usuarios') return h.builderIdentidade();
+      if (table === 'contas_pagar') return { update: updateSpy };
+      throw new Error(`[TEST MOCK] Tabela inesperada: ${table}`);
+    });
+    const events: any[] = [];
+    const unsub = databaseService.subscribe((e) => events.push(e));
+
+    await expect(databaseService.updateContaPagar('cp_test_001', {
+      criadoEm: '2026-01-01T00:00:00.000Z'
+    })).rejects.toThrow(/criadoEm.*imutavel/i);
+
+    unsub();
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')).toEqual([original]);
+    expect(events).toHaveLength(0);
+  });
+
+  it('M06: updateContaPagar usa mapper de patch nos dois caminhos de UPDATE (com confirmação remota)', async () => {
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([makeContaPagar()]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    const result = await databaseService.updateContaPagar('cp_test_001', { descricao: 'Atualizada' }, { confirmacaoRemotaObrigatoria: true });
+
+    expect(result?.descricao).toBe('Atualizada');
+    expect(captured.id).toBe('cp_test_001');
+    expect(captured.payload).toEqual({ descricao: 'Atualizada' });
+    expect(captured.payload).not.toHaveProperty('id');
+    expect(captured.payload).not.toHaveProperty('filial_id');
+    expect(captured.payload).not.toHaveProperty('criado_em');
+  });
+
+  it('M07: updateContaPagar usa mapper de patch nos dois caminhos de UPDATE (sem confirmação remota)', async () => {
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([makeContaPagar()]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    const result = await databaseService.updateContaPagar('cp_test_001', { fornecedor: 'Fornecedor B' });
+
+    expect(result?.fornecedor).toBe('Fornecedor B');
+    expect(captured.payload).toEqual({ fornecedor: 'Fornecedor B' });
+  });
+
+  it('M08: patch vazio retorna null antes de qualquer chamada remota, gravação no cache ou notificação', async () => {
+    const original = makeContaPagar({ descricao: 'Original' });
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([original]));
+    const updateSpy = vi.fn();
+    h.fromMock.mockImplementation((table: string) => {
+      if (table === 'usuarios') return h.builderIdentidade();
+      if (table === 'contas_pagar') return { update: updateSpy };
+      throw new Error(`[TEST MOCK] Tabela inesperada: ${table}`);
+    });
+    const events: any[] = [];
+    const unsub = databaseService.subscribe((e) => events.push(e));
+
+    const result = await databaseService.updateContaPagar('cp_test_001', {});
+
+    unsub();
+    expect(result).toBeNull();
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')).toEqual([original]);
+    expect(events).toHaveLength(0);
+  });
+
+  it('M09: patch apenas com undefined/ausências não gera efeitos colaterais', async () => {
+    const original = makeContaPagar({ fornecedor: 'Orig' });
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([original]));
+    const updateSpy = vi.fn();
+    h.fromMock.mockImplementation((table: string) => {
+      if (table === 'usuarios') return h.builderIdentidade();
+      if (table === 'contas_pagar') return { update: updateSpy };
+      throw new Error(`[TEST MOCK] Tabela inesperada: ${table}`);
+    });
+    const events: any[] = [];
+    const unsub = databaseService.subscribe((e) => events.push(e));
+
+    const result = await databaseService.updateContaPagar('cp_test_001', { categoria: undefined, pagoEm: undefined });
+
+    unsub();
+    expect(result).toBeNull();
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')).toEqual([original]);
+    expect(events).toHaveLength(0);
+  });
+
+  it('M10: atualização de cache aplica somente propriedades permitidas e definidas, sem apagar com undefined', async () => {
+    const original = makeContaPagar({ fornecedor: 'Mantém', descricao: 'Antes', valor: 100 });
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([original]));
+    const captured: { payload: any; id?: string } = { payload: null };
+    mockSupabaseUpdate(captured);
+
+    const result = await databaseService.updateContaPagar('cp_test_001', {
+      descricao: 'Depois',
+      fornecedor: undefined,
+      id: 'nao_deve_aplicar' as any
+    } as any);
+
+    expect(result).not.toBeNull();
+    expect(result?.descricao).toBe('Depois');
+    expect(result?.fornecedor).toBe('Mantém');
+    expect(result?.id).toBe('cp_test_001');
+
+    const cached = JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')[0];
+    expect(cached.descricao).toBe('Depois');
+    expect(cached.fornecedor).toBe('Mantém');
+    expect(cached.id).toBe('cp_test_001');
+    expect(captured.payload).toEqual({ descricao: 'Depois' });
+  });
+
+  it('M11: rejeita pagoEm null em conta Pago sem chamada remota nem alteração do cache', async () => {
+    const original = makeContaPagar({
+      situacao: 'Pago',
+      pagoEm: '2026-12-05'
+    });
+    safeStorage.setItem('st_contas_pagar', JSON.stringify([original]));
+    const updateSpy = vi.fn();
+    h.fromMock.mockImplementation((table: string) => {
+      if (table === 'usuarios') return h.builderIdentidade();
+      if (table === 'contas_pagar') return { update: updateSpy };
+      throw new Error(`[TEST MOCK] Tabela inesperada: ${table}`);
+    });
+    const events: any[] = [];
+    const unsub = databaseService.subscribe((e) => events.push(e));
+
+    await expect(databaseService.updateContaPagar('cp_test_001', {
+      pagoEm: null as any
+    })).rejects.toThrow(/remover a data efetiva de pagamento/i);
+
+    unsub();
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(safeStorage.getItem('st_contas_pagar') || '[]')).toEqual([original]);
+    expect(events).toHaveLength(0);
+  });
+});

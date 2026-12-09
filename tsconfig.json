@@ -23,9 +23,16 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
+  "include": [
+    "src",
+    "server.ts",
+    "shared",
+    "api"
+  ],
   "exclude": [
     "node_modules",
     "dist",
+    "public",
     "src/tests"
   ]
 }

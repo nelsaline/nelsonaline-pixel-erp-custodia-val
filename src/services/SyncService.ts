@@ -220,6 +220,9 @@ class SyncService {
       this.emit();
     }
   }
+  async syncAll(): Promise<void> {
+    return this.triggerSync();
+  }
 }
 
 export const syncService = new SyncService();

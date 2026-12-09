@@ -66,6 +66,22 @@ export default function OrcamentoAnualView({
     return found || null;
   };
 
+  const normalizeCategorias = (
+    cats?: OrcamentoAnual['categorias']
+  ): { categoria: string; limiteAnual: number }[] => {
+    if (!cats) return [];
+    if (Array.isArray(cats)) {
+      return cats.map(c => ({
+        categoria: c.categoria,
+        limiteAnual: Number(c.limiteAnual ?? c.valorPlanejado ?? 0)
+      }));
+    }
+    return Object.entries(cats).map(([categoria, val]) => ({
+      categoria,
+      limiteAnual: Number(val) || 0
+    }));
+  };
+
   const getSuggestedBudgetTemplate = (filialId: string): OrcamentoAnual => {
     return {
       id: `orc_${filialId}_${selectedYear}`,
@@ -105,16 +121,17 @@ export default function OrcamentoAnualView({
 
   const activeFilialId = selectedFilialId === 'all' ? 'SEDE' : selectedFilialId;
   const currentBudget = getActiveBudget(activeFilialId);
+  const currentCategorias = normalizeCategorias(currentBudget?.categorias);
   const actualExpenses = getActualExpenses(selectedFilialId);
 
-  const totalBudgeted = currentBudget ? currentBudget.categorias.reduce((sum, c) => sum + c.limiteAnual, 0) : 0;
+  const totalBudgeted = currentCategorias.reduce((sum, c) => sum + c.limiteAnual, 0);
   const totalSpent = Object.values(actualExpenses).reduce((sum, val) => sum + val, 0);
   const overallPercentage = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0;
 
   const handleStartEdit = () => {
     const baseBudget = currentBudget || getSuggestedBudgetTemplate(activeFilialId);
     const limits: { [key: string]: string } = {};
-    baseBudget.categorias.forEach(c => {
+    normalizeCategorias(baseBudget.categorias).forEach(c => {
       limits[c.categoria] = c.limiteAnual.toString();
     });
     setEditLimits(limits);
@@ -132,7 +149,7 @@ export default function OrcamentoAnualView({
 
   const handleSaveEdit = () => {
     const baseBudget = currentBudget || getSuggestedBudgetTemplate(activeFilialId);
-    const updatedCategorias = baseBudget.categorias.map(c => ({
+    const updatedCategorias = normalizeCategorias(baseBudget.categorias).map(c => ({
       ...c,
       limiteAnual: Number(editLimits[c.categoria]) || c.limiteAnual
     }));
@@ -157,12 +174,10 @@ export default function OrcamentoAnualView({
     return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   };
 
-  const exceededCategories = currentBudget
-    ? currentBudget.categorias.filter(c => {
-        const spent = actualExpenses[c.categoria] || 0;
-        return spent > c.limiteAnual;
-      })
-    : [];
+  const exceededCategories = currentCategorias.filter(c => {
+    const spent = actualExpenses[c.categoria] || 0;
+    return spent > c.limiteAnual;
+  });
 
   return (
     <div className="space-y-6" id="annual-budget-module">
@@ -317,7 +332,7 @@ export default function OrcamentoAnualView({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-950/20">
           <span className="text-xs font-bold text-slate-600 dark:text-slate-400">
-            {currentBudget ? `Matriz de Execução de Contas (${currentBudget.categorias.length} Categorias)` : 'Matriz de Execução de Contas'}
+            {currentBudget ? `Matriz de Execução de Contas (${currentCategorias.length} Categorias)` : 'Matriz de Execução de Contas'}
           </span>
           <span className="text-[11px] text-slate-400">Valores acumulados em Real Brasileiro (BRL)</span>
         </div>
@@ -354,7 +369,7 @@ export default function OrcamentoAnualView({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {(currentBudget?.categorias || getSuggestedBudgetTemplate(activeFilialId).categorias).map((c) => {
+              {(currentBudget ? currentCategorias : normalizeCategorias(getSuggestedBudgetTemplate(activeFilialId).categorias)).map((c) => {
                 const spent = actualExpenses[c.categoria] || 0;
                 const percent = c.limiteAnual > 0 ? (spent / c.limiteAnual) * 100 : 0;
                 const isOver = spent > c.limiteAnual;

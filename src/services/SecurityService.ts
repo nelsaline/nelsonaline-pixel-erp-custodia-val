@@ -1,6 +1,6 @@
 import { AssinaturaDigitalInstitucional, User } from '../types';
 import { databaseService } from '../lib/databaseService';
-import { enforcePermission, PermissionKey } from '../lib/permissions';
+import { enforcePermission, Permission, PermissionKey } from '../lib/permissions';
 
 export interface SensitiveActionDetails {
   operacao: string;
@@ -32,7 +32,7 @@ export function createAssinaturaDigital(
 export const securityService = {
   async executeSensitiveAction(
     user: User | null | undefined,
-    permission: PermissionKey | string,
+    permission: Permission | PermissionKey,
     details: SensitiveActionDetails,
     justificativa: string,
     action: () => Promise<void> | void,

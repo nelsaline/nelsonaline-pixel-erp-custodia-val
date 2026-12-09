@@ -234,7 +234,13 @@ describe('HYDROGEN — Hardening Final das 5 Frentes Críticas', () => {
               );
               return Promise.resolve({ data: found ? [found] : [], error: null });
             },
-            eq: () => Promise.resolve({ data: [], error: null })
+            eq: (col: string, val: string) => {
+              if (table !== 'usuarios') return Promise.resolve({ data: [], error: null });
+              const found = Object.values(usersByToken).filter(u =>
+                col === 'uid' ? u.uid === val : col === 'id' ? u.id === val : u.email === val
+              );
+              return Promise.resolve({ data: found, error: null });
+            }
           }),
           insert: async (rows: any[]) => {
             if (table === 'receitas') insertedRows.push(...rows);
@@ -360,8 +366,20 @@ describe('HYDROGEN — Hardening Final das 5 Frentes Críticas', () => {
         },
         from: (table: string) => ({
           select: () => {
+            if (table === 'usuarios') {
+              return {
+                or: () => Promise.resolve({ data: [sedeRow], error: null }),
+                eq: (col: string, val: string) =>
+                  Promise.resolve({
+                    data: [sedeRow].filter(u =>
+                      col === 'uid' ? u.uid === val : col === 'id' ? u.id === val : u.email === val
+                    ),
+                    error: null
+                  })
+              };
+            }
             const chain: any = {
-              or: () => Promise.resolve({ data: table === 'usuarios' ? [sedeRow] : [], error: null }),
+              or: () => Promise.resolve({ data: [], error: null }),
               eq: () => chain,
               then: (resolve: any) =>
                 resolve({

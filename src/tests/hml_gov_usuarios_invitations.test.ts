@@ -122,11 +122,13 @@ function createMockSupabase(options: {
                   then: (resolve: any) => resolve({ data: filtered, error: null }),
                 };
               },
-              eq: (_col: string, val: string) => ({
+              eq: (col: string, val: string) => ({
                 then: (resolve: any) => {
-                  const filtered = usuariosRows.filter(
-                    (r) => r.email?.toLowerCase() === val.toLowerCase(),
-                  );
+                  const filtered = usuariosRows.filter((r) => {
+                    if (col === "uid") return r.uid === val;
+                    if (col === "id") return r.id === val;
+                    return r.email?.toLowerCase() === val.toLowerCase();
+                  });
                   return resolve({ data: filtered, error: null });
                 },
               }),
@@ -184,6 +186,7 @@ describe("HML-GOV-USUARIOS-001 — Governança de Usuários e Convites (Bloquead
     let authLookupDone = false;
     const adminUser = {
       id: "uid-admin-sede",
+      uid: "uid-admin-sede",
       email: "admin.ti@adbras.org.br",
       perfil: "ADMIN",
       igreja_id: "SEDE",
@@ -203,6 +206,10 @@ describe("HML-GOV-USUARIOS-001 — Governança de Usuários e Convites (Bloquead
         if (table === "usuarios") {
           return {
             select: () => ({
+              eq: () => {
+                authLookupDone = true;
+                return Promise.resolve({ data: [adminUser], error: null });
+              },
               or: () => {
                 // Consulta do authenticateRequest
                 authLookupDone = true;
@@ -239,6 +246,7 @@ describe("HML-GOV-USUARIOS-001 — Governança de Usuários e Convites (Bloquead
   it("2. Cenário: Falha de consulta SSOT em /api/users/list — deve retornar HTTP 500 sem fallback para dados locais", async () => {
     const adminUser = {
       id: "uid-admin-sede",
+      uid: "uid-admin-sede",
       email: "admin.ti@adbras.org.br",
       perfil: "ADMIN",
       igreja_id: "SEDE",
@@ -258,6 +266,7 @@ describe("HML-GOV-USUARIOS-001 — Governança de Usuários e Convites (Bloquead
         if (table === "usuarios") {
           return {
             select: () => ({
+              eq: () => Promise.resolve({ data: [adminUser], error: null }),
               or: () => Promise.resolve({ data: [adminUser], error: null }),
               order: () => Promise.resolve({ data: null, error: { message: "Database connection timeout" } }),
             }),

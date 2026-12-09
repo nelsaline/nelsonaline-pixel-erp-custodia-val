@@ -80,9 +80,16 @@ function createMockSupabaseForAuth(users: Array<{
               then: (resolve: any) => resolve({ data: matched, error: null })
             };
           },
-          eq: (_col: string, val: string) => ({
+          eq: (col: string, val: string) => ({
             then: (resolve: any) =>
-              resolve({ data: rows.filter(r => r.email.toLowerCase() === val.toLowerCase()), error: null })
+              resolve({
+                data: rows.filter(r => {
+                  if (col === 'uid') return r.uid === val;
+                  if (col === 'id') return r.id === val;
+                  return r.email.toLowerCase() === val.toLowerCase();
+                }),
+                error: null
+              })
           }),
           order: () => Promise.resolve({ data: rows, error: null }),
           then: (resolve: any) => resolve({ data: rows, error: null })

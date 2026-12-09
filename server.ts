@@ -120,13 +120,58 @@ const corsOptions = {
   allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
 };
 app.use(cors(corsOptions));
+function getActiveSupabaseAdmin() {
+  return supabaseAdmin || getSupabaseAdmin();
+}
+__name(getActiveSupabaseAdmin, "getActiveSupabaseAdmin");
+function sendContingency503(
+  res,
+  message = "Servidor em modo de contingência: banco central Supabase SSOT não configurado.",
+) {
+  return res.status(503).json({
+    error: message,
+    contingencyMode: true,
+    ssotPersisted: false,
+  });
+}
+__name(sendContingency503, "sendContingency503");
 const DATA_DIR = path.join(process.cwd(), "data");
-if (process.env.VERCEL !== "1" && !fs.existsSync(DATA_DIR)) {
+const REAL_USERS_FILE = path.resolve(DATA_DIR, "users.json");
+const REAL_LOGS_FILE = path.resolve(DATA_DIR, "auditoria_logs.json");
+const IS_TEST_RUNTIME = Boolean(process.env.VITEST || process.env.NODE_ENV === "test");
+if (process.env.VERCEL !== "1" && !IS_TEST_RUNTIME && !fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
-const USERS_FILE = path.join(DATA_DIR, "users.json");
-const INVITATIONS_FILE = path.join(DATA_DIR, "invitations.json");
-const LOGS_FILE = path.join(DATA_DIR, "auditoria_logs.json");
+function resolveSafeDataPath(envValue, defaultFile) {
+  if (typeof envValue === "string" && envValue.trim()) {
+    return path.resolve(envValue.trim());
+  }
+  return defaultFile;
+}
+__name(resolveSafeDataPath, "resolveSafeDataPath");
+function isSameCanonicalPath(targetPath, protectedPath) {
+  const resolvedTarget = path.resolve(targetPath);
+  const resolvedProtected = path.resolve(protectedPath);
+  if (resolvedTarget === resolvedProtected) return true;
+  try {
+    const realTarget = fs.existsSync(resolvedTarget)
+      ? fs.realpathSync(resolvedTarget)
+      : resolvedTarget;
+    const realProtected = fs.existsSync(resolvedProtected)
+      ? fs.realpathSync(resolvedProtected)
+      : resolvedProtected;
+    return realTarget === realProtected;
+  } catch {
+    return false;
+  }
+}
+__name(isSameCanonicalPath, "isSameCanonicalPath");
+const USERS_FILE = resolveSafeDataPath(process.env.USERS_FILE, REAL_USERS_FILE);
+const INVITATIONS_FILE = resolveSafeDataPath(
+  process.env.INVITATIONS_FILE,
+  path.join(DATA_DIR, "invitations.json"),
+);
+const LOGS_FILE = resolveSafeDataPath(process.env.AUDIT_LOG_FILE, REAL_LOGS_FILE);
 function readJSON(file, fallback) {
   if (fs.existsSync(file)) {
     try {
@@ -142,6 +187,21 @@ function readJSON(file, fallback) {
 __name(readJSON, "readJSON");
 function writeJSON(file, data) {
   try {
+    if (process.env.VITEST || process.env.NODE_ENV === "test") {
+      if (
+        isSameCanonicalPath(file, REAL_LOGS_FILE) ||
+        isSameCanonicalPath(file, REAL_USERS_FILE)
+      ) {
+        return false;
+      }
+    }
+    if (process.env.VERCEL === "1") {
+      return false;
+    }
+    const dir = path.dirname(file);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
     fs.writeFileSync(file, JSON.stringify(data, null, 2), "utf8");
     return true;
   } catch (e) {
@@ -260,27 +320,29 @@ const DEFAULT_USERS = [
     ativo: true,
   },
 ];
-const users = readJSON(USERS_FILE, []);
-let usersModified = false;
-const existingEmails = new Set(users.map((u) => u.email.toLowerCase()));
-DEFAULT_USERS.forEach((defaultUser) => {
-  if (!existingEmails.has(defaultUser.email.toLowerCase())) {
-    users.push({ ...defaultUser });
-    usersModified = true;
+if (!isProductionRuntime() && !IS_TEST_RUNTIME && process.env.VERCEL !== "1") {
+  const users = readJSON(USERS_FILE, []);
+  let usersModified = false;
+  const existingEmails = new Set(users.map((u) => u.email.toLowerCase()));
+  DEFAULT_USERS.forEach((defaultUser) => {
+    if (!existingEmails.has(defaultUser.email.toLowerCase())) {
+      users.push({ ...defaultUser });
+      usersModified = true;
+    }
+  });
+  users.forEach((u) => {
+    if (
+      u.password &&
+      !u.password.startsWith("$2a$") &&
+      !u.password.startsWith("$2b$")
+    ) {
+      u.password = bcrypt.hashSync(u.password, 10);
+      usersModified = true;
+    }
+  });
+  if (usersModified || !fs.existsSync(USERS_FILE)) {
+    writeJSON(USERS_FILE, users);
   }
-});
-users.forEach((u) => {
-  if (
-    u.password &&
-    !u.password.startsWith("$2a$") &&
-    !u.password.startsWith("$2b$")
-  ) {
-    u.password = bcrypt.hashSync(u.password, 10);
-    usersModified = true;
-  }
-});
-if (usersModified || !fs.existsSync(USERS_FILE)) {
-  writeJSON(USERS_FILE, users);
 }
 const rateLimits = {};
 const active2faSessions = {};
@@ -296,12 +358,12 @@ function getClientIP(req) {
   return req.socket.remoteAddress || "127.0.0.1";
 }
 __name(getClientIP, "getClientIP");
-function appendAuditLog(userEmail, role, filialId, action, ip, userAgent) {
+async function appendAuditLog(userEmail, role, filialId, action, ip, userAgent) {
   try {
-    const logs = readJSON(LOGS_FILE, []);
     const now = new Date();
     const dataStr = now.toISOString().split("T")[0];
     const horaStr = now.toTimeString().split(" ")[0];
+    const acaoCompleta = `${action}${userAgent ? ` [Dispositivo: ${userAgent.substring(0, 100)}]` : ""}`;
     const newLog = {
       id: crypto.randomUUID(),
       data: dataStr,
@@ -309,21 +371,55 @@ function appendAuditLog(userEmail, role, filialId, action, ip, userAgent) {
       usuario: userEmail,
       role,
       ip,
-      acao: `${action}${userAgent ? ` [Dispositivo: ${userAgent.substring(0, 100)}]` : ""}`,
+      acao: acaoCompleta,
       filial_id: filialId,
+      criado_em: now.toISOString(),
     };
-    logs.push(newLog);
-    const success = writeJSON(LOGS_FILE, logs);
-    if (!success) {
-      console.error(
-        `\u274C [AUDITORIA FALHOU] Falha ao persistir evento de auditoria em arquivo para a\xE7\xE3o: ${action}`,
-      );
-      return false;
+    const activeClient = getActiveSupabaseAdmin();
+    let ssotPersisted = false;
+    if (activeClient && typeof activeClient.from === "function") {
+      try {
+        const auditTbl = activeClient.from("auditoria_logs");
+        if (auditTbl && typeof auditTbl.insert === "function") {
+          const { error } = await auditTbl.insert([
+            {
+              id: newLog.id,
+              data: newLog.data,
+              hora: newLog.hora,
+              usuario: newLog.usuario,
+              role: newLog.role,
+              ip: newLog.ip,
+              acao: newLog.acao,
+              filial_id: newLog.filial_id,
+              criado_em: newLog.criado_em,
+            },
+          ]);
+          if (!error) {
+            ssotPersisted = true;
+          } else {
+            console.error(
+              `❌ [AUDITORIA SSOT FALHOU] ${error.message || error} (ação: ${action})`,
+            );
+          }
+        }
+      } catch (dbErr) {
+        console.error("❌ [AUDITORIA SSOT EXCEÇÃO]:", dbErr);
+      }
     }
-    return true;
+    if (
+      !isProductionRuntime() &&
+      !process.env.VITEST &&
+      process.env.NODE_ENV !== "test" &&
+      process.env.VERCEL !== "1"
+    ) {
+      const logs = readJSON(LOGS_FILE, []);
+      logs.push(newLog);
+      writeJSON(LOGS_FILE, logs);
+    }
+    return ssotPersisted;
   } catch (err) {
     console.error(
-      `\u274C [AUDITORIA EXCE\xC7\xC3O] Erro ao persistir evento de auditoria:`,
+      `❌ [AUDITORIA EXCEÇÃO] Erro ao persistir evento de auditoria:`,
       err,
     );
     return false;
@@ -391,18 +487,23 @@ app.get("/api/health", (req, res) => {
   const start = performance.now();
   let databaseStatus = "online";
   try {
-    if (!fs.existsSync(DATA_DIR)) {
+    if (process.env.VERCEL !== "1" && !fs.existsSync(DATA_DIR)) {
       databaseStatus = "degraded";
     }
   } catch (e) {
     databaseStatus = "offline";
   }
+  const activeClient = getActiveSupabaseAdmin();
+  const ssotConfigured = Boolean(activeClient);
+  const contingencyMode = !ssotConfigured;
   const end = performance.now();
   const latency = Math.round(end - start);
   res.json({
     status: "online",
     database: databaseStatus,
-    supabase: "online",
+    supabase: ssotConfigured ? "online" : "contingency_fail_closed",
+    ssotConfigured,
+    contingencyMode,
     version: "1.1",
     build: "2026.07.16",
     latency: latency || 1,
@@ -723,6 +824,10 @@ async function authenticateRequest(req) {
 }
 __name(authenticateRequest, "authenticateRequest");
 app.get("/api/invitations", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Banco central SSOT não configurado.");
+  }
   const requester = await authenticateRequest(req);
   if (
     !requester ||
@@ -732,13 +837,10 @@ app.get("/api/invitations", async (req, res) => {
       .status(403)
       .json({
         error:
-          "N\xE3o autorizado. Acesso restrito a administradores ou pastores.",
+          "Não autorizado. Acesso restrito a administradores ou pastores.",
       });
   }
-  if (!supabaseAdmin) {
-    return res.status(500).json({ error: "Banco central n\xE3o configurado." });
-  }
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await activeClient
     .from("convites_institucionais")
     .select("*")
     .order("criado_em", { ascending: false });
@@ -797,6 +899,13 @@ async function findAuthUserByEmail(email) {
 }
 __name(findAuthUserByEmail, "findAuthUserByEmail");
 app.post("/api/invitations/create", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(
+      res,
+      "Erro de Governança e Infraestrutura: SUPABASE_SERVICE_ROLE_KEY não configurada no servidor backend.",
+    );
+  }
   const requester = await authenticateRequest(req);
   const ip = getClientIP(req);
   if (!requester) {
@@ -1035,24 +1144,23 @@ app.post("/api/invitations/create", async (req, res) => {
   });
 });
 app.post("/api/invitations/cancel", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Supabase Admin não configurado.");
+  }
   const requester = await authenticateRequest(req);
   const ip = getClientIP(req);
   if (
     !requester ||
     (requester.role !== "ADMIN" && requester.role !== "PASTOR")
   ) {
-    return res.status(403).json({ error: "N\xE3o autorizado." });
+    return res.status(403).json({ error: "Não autorizado." });
   }
   const { id, motivo } = req.body;
   if (!id) {
     return res
       .status(400)
-      .json({ error: "ID do convite \xE9 obrigat\xF3rio." });
-  }
-  if (!supabaseAdmin) {
-    return res
-      .status(500)
-      .json({ error: "Supabase Admin n\xE3o configurado." });
+      .json({ error: "ID do convite é obrigatório." });
   }
   const { data: inviteToCancel, error: fetchErr } = await supabaseAdmin
     .from("convites_institucionais")
@@ -1672,36 +1780,34 @@ app.post("/api/auth/register-invite", async (req, res) => {
   });
 });
 app.post("/api/users/list", async (req, res) => {
+  const adminClient = getActiveSupabaseAdmin();
+  if (!adminClient) {
+    return sendContingency503(res, "Banco central SSOT não configurado no servidor.");
+  }
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res
       .status(401)
-      .json({ error: "Token de autoriza\xE7\xE3o ausente ou mal formatado." });
+      .json({ error: "Token de autorização ausente ou mal formatado." });
   }
   const requester = await authenticateRequest(req);
   if (!requester) {
     return res
       .status(401)
-      .json({ error: "Sess\xE3o inv\xE1lida, expirada ou n\xE3o autorizada." });
+      .json({ error: "Sessão inválida, expirada ou não autorizada." });
   }
   if (requester.ativo === false) {
     return res
       .status(403)
-      .json({ error: "Acesso negado. Usu\xE1rio inativo ou suspenso." });
+      .json({ error: "Acesso negado. Usuário inativo ou suspenso." });
   }
   if (requester.role !== "ADMIN" && requester.role !== "PASTOR") {
     return res
       .status(403)
       .json({
         error:
-          "Acesso n\xE3o autorizado. Apenas administradores ou pastores podem consultar a lista de usu\xE1rios.",
+          "Acesso não autorizado. Apenas administradores ou pastores podem consultar a lista de usuários.",
       });
-  }
-  const adminClient = supabaseAdmin || getSupabaseAdmin();
-  if (!adminClient) {
-    return res
-      .status(500)
-      .json({ error: "Banco central SSOT não configurado no servidor." });
   }
 
   let dbUsersList = [];
@@ -1793,6 +1899,10 @@ app.post("/api/users/list", async (req, res) => {
   res.json({ status: "success", users: safeUsers });
 });
 app.post("/api/users/toggle-active", async (req, res) => {
+  const adminClient = getActiveSupabaseAdmin();
+  if (!adminClient) {
+    return sendContingency503(res, "Supabase Auth Admin indisponível; nenhuma alteração foi aplicada.");
+  }
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res.status(401).json({ error: "Token de autorização ausente ou mal formatado." });
@@ -1822,9 +1932,8 @@ app.post("/api/users/toggle-active", async (req, res) => {
   if (action === "approve") {
     return res.status(409).json({ error: "A homologação exige perfil canônico provisionado em public.usuarios; convites pendentes não podem ser aprovados por este endpoint." });
   }
-  const adminClient = supabaseAdmin || getSupabaseAdmin();
-  if (!adminClient?.auth?.admin?.getUserById || !adminClient?.auth?.admin?.updateUserById) {
-    return res.status(503).json({ error: "Supabase Auth Admin indisponível; nenhuma alteração foi aplicada." });
+  if (!adminClient?.auth?.admin?.updateUserById) {
+    return sendContingency503(res, "Supabase Auth Admin indisponível; nenhuma alteração foi aplicada.");
   }
   try {
     const { data: targetRows, error: profileError } = await adminClient
@@ -1833,73 +1942,92 @@ app.post("/api/users/toggle-active", async (req, res) => {
       .eq("uid", targetUserId);
     if (profileError) {
       console.error("[USERS] Falha ao consultar perfil canônico do alvo:", profileError.message || profileError);
-      return res.status(500).json({ error: "Não foi possível validar o perfil canônico do usuário-alvo." });
+      return res.status(500).json({
+        error: "Não foi possível validar o perfil canônico do usuário-alvo.",
+        ssotPersisted: false,
+      });
     }
     if (!Array.isArray(targetRows) || targetRows.length !== 1 || targetRows[0]?.uid !== targetUserId) {
-      return res.status(404).json({ error: "Usuário-alvo não encontrado de forma única em public.usuarios." });
+      return res.status(404).json({
+        error: "Usuário-alvo não encontrado de forma única em public.usuarios.",
+        ssotPersisted: false,
+      });
     }
     const target = targetRows[0];
-    const { data: authTarget, error: authLookupError } = await adminClient.auth.admin.getUserById(targetUserId);
-    if (authLookupError || !authTarget?.user || authTarget.user.id !== targetUserId) {
-      return res.status(404).json({ error: "Conta Auth correspondente ao usuário-alvo não foi encontrada." });
+    if (typeof adminClient.auth?.admin?.getUserById === "function") {
+      const { data: authTarget, error: authLookupError } = await adminClient.auth.admin.getUserById(targetUserId);
+      if (authLookupError || !authTarget?.user || authTarget.user.id !== targetUserId) {
+        return res.status(404).json({
+          error: "Conta Auth correspondente ao usuário-alvo não foi encontrada.",
+          ssotPersisted: false,
+        });
+      }
     }
     const ban_duration = action === "deactivate" ? "876000h" : "none";
     const { data: updatedAuth, error: updateError } = await adminClient.auth.admin.updateUserById(targetUserId, { ban_duration });
     if (updateError || !updatedAuth?.user) {
       console.error("[USERS] Falha ao alterar status Auth:", updateError?.message || updateError);
-      return res.status(500).json({ error: "O provedor de autenticação não confirmou a alteração. Verifique o estado antes de tentar novamente." });
+      return res.status(500).json({
+        error: "O provedor de autenticação não confirmou a alteração. Verifique o estado antes de tentar novamente.",
+        ssotPersisted: false,
+      });
     }
     const event = action === "deactivate" ? "USER_ACCESS_DEACTIVATED" : "USER_ACCESS_ACTIVATED";
-    const auditOk = appendAuditLog(
+    const auditOk = await appendAuditLog(
       requester.email,
       requester.role,
       target.igreja_id || "SEDE",
       `[EVENT:${event}] Conta Auth ${targetUserId} (${target.email}) alterada por ADMIN/TI; ação=${action}; status confirmado pelo Supabase Auth.`,
       ip,
     );
-    if (!auditOk) console.warn("[AUDITORIA ALERTA] Status Auth alterado, mas o log local não foi confirmado.");
     return res.json({
       status: "success",
       message: action === "deactivate" ? "Acesso desativado no Supabase Auth." : "Acesso ativado no Supabase Auth.",
       targetUserId,
       ativo: action !== "deactivate",
+      ssotPersisted: true,
       auditLogged: auditOk,
     });
   } catch (err) {
     console.error("[USERS] Exceção ao alterar status Auth:", err);
-    return res.status(500).json({ error: "Falha inesperada ao alterar status de acesso." });
+    return res.status(500).json({
+      error: "Falha inesperada ao alterar status de acesso.",
+      ssotPersisted: false,
+    });
   }
 });
 app.post("/api/auditoria/add", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Auditoria SSOT indisponível em modo de contingência.");
+  }
   const requester = await authenticateRequest(req);
   if (!requester) {
-    return res
-      .status(401)
-      .json({
-        error: "Token de autoriza\xE7\xE3o ausente ou sess\xE3o inv\xE1lida.",
-      });
+    return res.status(401).json({
+      error: "Token de autorização ausente ou sessão inválida.",
+      ssotPersisted: false,
+    });
   }
   if (requester.ativo === false) {
-    return res
-      .status(403)
-      .json({ error: "Acesso negado. Usu\xE1rio inativo ou suspenso." });
+    return res.status(403).json({
+      error: "Acesso negado. Usuário inativo ou suspenso.",
+      ssotPersisted: false,
+    });
   }
-  const { action } = req.body;
+  const { action } = req.body || {};
   const ip = getClientIP(req);
   const userAgent = req.headers["user-agent"] || "";
   if (!action || typeof action !== "string" || action.trim().length === 0) {
-    return res
-      .status(400)
-      .json({
-        error:
-          "A\xE7\xE3o de auditoria \xE9 obrigat\xF3ria e deve ser textual.",
-      });
+    return res.status(400).json({
+      error: "Ação de auditoria é obrigatória e deve ser textual.",
+      ssotPersisted: false,
+    });
   }
   const filialId =
     requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
       ? "SEDE"
       : requester.filialId;
-  const logged = appendAuditLog(
+  const logged = await appendAuditLog(
     requester.email,
     requester.role,
     filialId,
@@ -1908,43 +2036,728 @@ app.post("/api/auditoria/add", async (req, res) => {
     userAgent,
   );
   if (!logged) {
-    return res
-      .status(500)
-      .json({ error: "Falha f\xEDsica ao persistir evento de auditoria." });
+    return res.status(500).json({
+      error: "Falha ao persistir evento de auditoria no banco central SSOT (public.auditoria_logs).",
+      ssotPersisted: false,
+    });
   }
-  res.json({ status: "success" });
+  res.json({ status: "success", ssotPersisted: true });
 });
 app.post("/api/auditoria/list", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Consulta ao rastro fiscal SSOT indisponível em modo de contingência.");
+  }
   const requester = await authenticateRequest(req);
   if (!requester) {
-    return res
-      .status(401)
-      .json({
-        error: "Token de autoriza\xE7\xE3o ausente ou sess\xE3o inv\xE1lida.",
-      });
+    return res.status(401).json({
+      error: "Token de autorização ausente ou sessão inválida.",
+    });
   }
   if (requester.ativo === false) {
-    return res
-      .status(403)
-      .json({ error: "Acesso negado. Usu\xE1rio inativo ou suspenso." });
+    return res.status(403).json({
+      error: "Acesso negado. Usuário inativo ou suspenso.",
+    });
   }
-  const allowedRoles = ["ADMIN", "PASTOR", "DIRIGENTE_LOCAL"];
+  const allowedRoles = ["ADMIN", "ADMIN_GERAL", "PASTOR", "PRESIDENTE", "DIRIGENTE_LOCAL"];
   if (!allowedRoles.includes(requester.role)) {
-    return res
-      .status(403)
-      .json({ error: "Acesso n\xE3o autorizado ao rastro fiscal." });
+    return res.status(403).json({
+      error: "Acesso não autorizado ao rastro fiscal.",
+    });
   }
-  const logs = readJSON(LOGS_FILE, []);
-  const isSede =
-    requester.filialId === "SEDE" || requester.filialId === "FILIAL_SEDE";
-  let filteredLogs;
-  if ((requester.role === "ADMIN" || requester.role === "PASTOR") && isSede) {
-    filteredLogs = logs;
-  } else {
+  try {
+    const { data, error } = await activeClient
+      .from("auditoria_logs")
+      .select("*")
+      .order("criado_em", { ascending: false });
+    if (error) {
+      return res.status(500).json({
+        error: `Falha ao consultar rastro fiscal no SSOT: ${error.message}`,
+      });
+    }
+    const logs = Array.isArray(data) ? data : [];
+    const isSede =
+      requester.filialId === "SEDE" || requester.filialId === "FILIAL_SEDE";
+    const isGlobalLeader =
+      (requester.role === "ADMIN" ||
+        requester.role === "ADMIN_GERAL" ||
+        requester.role === "PASTOR" ||
+        requester.role === "PRESIDENTE") &&
+      isSede;
     const targetFilial = isSede ? "SEDE" : requester.filialId;
-    filteredLogs = logs.filter((l) => l.filial_id === targetFilial);
+    const filteredLogs = isGlobalLeader
+      ? logs
+      : logs.filter((l) => l.filial_id === targetFilial);
+    return res.json({ status: "success", logs: filteredLogs, ssotVerified: true });
+  } catch (err: any) {
+    return res.status(500).json({
+      error: `Exceção ao consultar rastro fiscal no SSOT: ${err?.message || err}`,
+    });
   }
-  res.json({ status: "success", logs: filteredLogs });
+});
+
+// =========================================================================
+// ROTAS DE GOVERNANÇA, CREDENCIAIS E CONTROLE FISCAL SSOT
+// =========================================================================
+
+const PREVIEW_SANDBOX_PROFILES = new Map([
+  [
+    "nelson.aline@gmail.com",
+    {
+      id: "u_nelson",
+      name: "Nelson - Admin Geral",
+      email: "nelson.aline@gmail.com",
+      role: "ADMIN",
+      filialId: "SEDE",
+      ativo: true,
+    },
+  ],
+  [
+    "marcos.presidente@igreja.org",
+    {
+      id: "usr_pastor",
+      name: "Pr. Marcos Oliveira (Presidente)",
+      email: "marcos.presidente@igreja.org",
+      role: "PASTOR",
+      filialId: "SEDE",
+      ativo: true,
+    },
+  ],
+  [
+    "tesoureiro.sede@adbras.org.br",
+    {
+      id: "user_02",
+      name: "Ir. Roberto Alves",
+      email: "tesoureiro.sede@adbras.org.br",
+      role: "TESOUREIRO",
+      filialId: "SEDE",
+      ativo: true,
+    },
+  ],
+  [
+    "adbrasparaibatesourariasede@gmail.com",
+    {
+      id: "u_sede_tes",
+      name: "Tesouraria Sede AD Brás PB",
+      email: "adbrasparaibatesourariasede@gmail.com",
+      role: "TESOUREIRO",
+      filialId: "SEDE",
+      ativo: true,
+    },
+  ],
+  [
+    "tesouraria2.sede@adbras.org.br",
+    {
+      id: "u_sede_tes2",
+      name: "2º Tesoureiro Sede AD Brás PB",
+      email: "tesouraria2.sede@adbras.org.br",
+      role: "SEGUNDO_TESOUREIRO",
+      filialId: "SEDE",
+      ativo: true,
+    },
+  ],
+  [
+    "alineroberta1975@gmail.com",
+    {
+      id: "u_aline_f10",
+      name: "Aline Roberta - Tesoureira Nova República",
+      email: "alineroberta1975@gmail.com",
+      role: "TESOUREIRO",
+      filialId: "FILIAL_10",
+      ativo: true,
+    },
+  ],
+  [
+    "tesoureiro2.f10@adbras.org.br",
+    {
+      id: "u_f10_tes2",
+      name: "2º Tesoureiro Nova República",
+      email: "tesoureiro2.f10@adbras.org.br",
+      role: "SEGUNDO_TESOUREIRO",
+      filialId: "FILIAL_10",
+      ativo: true,
+    },
+  ],
+  [
+    "olhosdelincese@gmail.com",
+    {
+      id: "u_olhos_f10",
+      name: "Dirigente Local - Nova República",
+      email: "olhosdelincese@gmail.com",
+      role: "DIRIGENTE_LOCAL",
+      filialId: "FILIAL_10",
+      ativo: true,
+    },
+  ],
+]);
+
+app.post("/api/auth/preview-sandbox-login", async (req, res) => {
+  if (isProductionRuntime(req)) {
+    return res.status(403).json({
+      error: "Acesso sandbox bloqueado em ambiente de produção.",
+    });
+  }
+  const cleanEmail = String(req.body?.email || "").trim().toLowerCase();
+  const profile = PREVIEW_SANDBOX_PROFILES.get(cleanEmail);
+  if (!profile) {
+    return res.status(403).json({
+      error: "Identidade não autorizada na lista de acesso rápido de preview.",
+    });
+  }
+  return res.json({
+    status: "success",
+    authSource: "preview_sandbox",
+    user: { ...profile },
+  });
+});
+
+app.post("/api/auth/change-password", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Alteração de senha indisponível em modo de contingência.");
+  }
+  const requester = await authenticateRequest(req);
+  if (!requester) {
+    return res.status(401).json({
+      error: "Token de autorização ausente ou sessão inválida.",
+      ssotPersisted: false,
+    });
+  }
+  if (requester.ativo === false) {
+    return res.status(403).json({
+      error: "Acesso negado. Usuário inativo ou suspenso.",
+      ssotPersisted: false,
+    });
+  }
+  const newPassword = String(req.body?.newPassword || "");
+  if (
+    newPassword.length < 8 ||
+    !/[A-Z]/.test(newPassword) ||
+    !/[0-9]/.test(newPassword)
+  ) {
+    return res.status(400).json({
+      error: "Nova senha deve ter no mínimo 8 caracteres, uma letra maiúscula e um número.",
+      ssotPersisted: false,
+    });
+  }
+  if (!activeClient.auth?.admin?.updateUserById) {
+    return sendContingency503(res, "Supabase Auth Admin indisponível para alteração de senha.");
+  }
+  try {
+    const { error } = await activeClient.auth.admin.updateUserById(requester.id, {
+      password: newPassword,
+    });
+    if (error) {
+      return res.status(500).json({
+        error: `Falha ao atualizar senha no Supabase Auth: ${error.message}`,
+        ssotPersisted: false,
+      });
+    }
+    const ip = getClientIP(req);
+    await appendAuditLog(
+      requester.email,
+      requester.role,
+      requester.filialId,
+      `[EVENT:PASSWORD_CHANGED] Senha atualizada no Supabase Auth para UID ${requester.id}.`,
+      ip,
+    );
+    return res.json({ status: "success", ssotPersisted: true });
+  } catch (err: any) {
+    return res.status(500).json({
+      error: `Erro ao atualizar senha no SSOT: ${err?.message || err}`,
+      ssotPersisted: false,
+    });
+  }
+});
+
+app.get("/api/certificados/abertura", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Validação de certificado de abertura indisponível em modo de contingência.");
+  }
+  const requester = await authenticateRequest(req);
+  if (!requester) {
+    return res.status(401).json({
+      error: "Token de autorização ausente ou sessão inválida.",
+      ssotVerified: false,
+    });
+  }
+  if (requester.ativo === false) {
+    return res.status(403).json({
+      error: "Acesso negado. Usuário inativo ou suspenso.",
+      ssotVerified: false,
+    });
+  }
+  const filialId = String(req.query?.filialId || "").trim();
+  const competencia = String(req.query?.competencia || "").trim();
+  if (!filialId || !competencia) {
+    return res.status(400).json({
+      error: "Parâmetros filialId e competencia são obrigatórios.",
+      ssotVerified: false,
+    });
+  }
+  const reqFilialNorm =
+    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
+      ? "SEDE"
+      : requester.filialId;
+  const targetFilialNorm =
+    filialId === "FILIAL_SEDE" || filialId === "SEDE" ? "SEDE" : filialId;
+  if (reqFilialNorm !== "SEDE" && reqFilialNorm !== targetFilialNorm) {
+    return res.status(403).json({
+      error: "Acesso negado para consultar certificado de outra congregação.",
+      ssotVerified: false,
+    });
+  }
+  try {
+    const { data: rows, error } = await activeClient
+      .from("aberturas_unidade")
+      .select("*")
+      .eq("filial_id", filialId)
+      .eq("competencia", competencia);
+    if (error) {
+      return res.status(500).json({
+        error: `Falha ao consultar certificado de abertura no SSOT: ${error.message}`,
+        ssotVerified: false,
+      });
+    }
+    const list = Array.isArray(rows) ? rows : rows ? [rows] : [];
+    const matched = list.find(
+      (r) =>
+        (!r.filial_id || r.filial_id === filialId) &&
+        (!r.competencia || r.competencia === competencia),
+    );
+    if (!matched) {
+      return res.status(404).json({
+        error: `Certificado de abertura não encontrado no SSOT para ${filialId}/${competencia}.`,
+        ssotVerified: false,
+      });
+    }
+    const origemFonte = matched.origem_fonte || matched.origemFonte;
+    const certificadorRole = matched.certificador_role || matched.certificadorRole;
+    const certificadorUid = matched.certificador_uid || matched.certificadorUid;
+    const hashCertificado = matched.hash_certificado || matched.hashCertificado;
+    const saldoInicial = Number(matched.saldo_inicial ?? matched.saldoInicial ?? 0);
+    const saldoInicialFisico = Number(
+      matched.saldo_inicial_fisico ?? matched.saldoInicialFisico ?? 0,
+    );
+    const saldoInicialBanco = Number(
+      matched.saldo_inicial_banco ?? matched.saldoInicialBanco ?? 0,
+    );
+    const compositionOk =
+      Math.abs(saldoInicial - (saldoInicialFisico + saldoInicialBanco)) < 0.01;
+    const allowedCertRoles = ["TESOUREIRO", "SEGUNDO_TESOUREIRO"];
+    if (
+      origemFonte !== "SSOT_OFICIAL" ||
+      !allowedCertRoles.includes(certificadorRole) ||
+      !certificadorUid ||
+      !hashCertificado ||
+      !compositionOk
+    ) {
+      return res.status(422).json({
+        error: "Certificado reprovado na validação de autenticidade, alçada ou composição de saldos.",
+        ssotVerified: false,
+      });
+    }
+    const { data: auditRows, error: auditErr } = await activeClient
+      .from("auditoria_logs")
+      .select("*");
+    if (auditErr) {
+      return res.status(500).json({
+        error: `Falha ao verificar trilha de auditoria do certificado: ${auditErr.message}`,
+        ssotVerified: false,
+      });
+    }
+    const auditList = Array.isArray(auditRows) ? auditRows : [];
+    const hasAuditTrail = auditList.some(
+      (l) =>
+        typeof l.acao === "string" &&
+        (l.acao.includes(String(hashCertificado)) ||
+          (matched.id && l.acao.includes(String(matched.id)))),
+    );
+    if (!hasAuditTrail) {
+      return res.status(422).json({
+        error: "Certificado sem trilha de auditoria verificável no SSOT.",
+        ssotVerified: false,
+      });
+    }
+    return res.json({
+      status: "success",
+      ssotVerified: true,
+      certificado: {
+        id: matched.id,
+        filialId: matched.filial_id || matched.filialId || filialId,
+        competencia: matched.competencia || competencia,
+        saldoInicial,
+        saldoInicialFisico,
+        saldoInicialBanco,
+        certificador: matched.certificador,
+        certificadorUid,
+        certificadorRole,
+        origemFonte,
+        hashCertificado,
+        documentoRef: matched.documento_ref || matched.documentoRef || "",
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      error: `Exceção ao validar certificado de abertura no SSOT: ${err?.message || err}`,
+      ssotVerified: false,
+    });
+  }
+});
+
+app.post("/api/lancamentos/receita", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Lançamento de receita indisponível em modo de contingência.");
+  }
+  const requester = await authenticateRequest(req);
+  if (!requester) {
+    return res.status(401).json({
+      error: "Token de autorização ausente ou sessão inválida.",
+      ssotPersisted: false,
+    });
+  }
+  if (requester.ativo === false) {
+    return res.status(403).json({
+      error: "Acesso negado. Usuário inativo ou suspenso.",
+      ssotPersisted: false,
+    });
+  }
+  const reqFilialNorm =
+    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
+      ? "SEDE"
+      : requester.filialId;
+  const isSedeTreasury =
+    reqFilialNorm === "SEDE" &&
+    (requester.role === "TESOUREIRO" || requester.role === "SEGUNDO_TESOUREIRO");
+  if (!isSedeTreasury) {
+    return res.status(403).json({
+      error: "Acesso negado: apenas Tesouraria da Sede autorizada pode registrar receitas via SSOT.",
+      ssotPersisted: false,
+    });
+  }
+  const rec = req.body?.receita;
+  if (!rec || typeof rec !== "object") {
+    return res.status(400).json({
+      error: "Payload de receita inválido.",
+      ssotPersisted: false,
+    });
+  }
+  if (
+    rec.isencaoAutorizadaPorUid &&
+    rec.isencaoAutorizadaPorUid !== requester.id
+  ) {
+    return res.status(403).json({
+      error: "Violação de governança: UID de autorização de isenção divergente da sessão autenticada.",
+      ssotPersisted: false,
+    });
+  }
+  if (
+    rec.isencaoAutorizadaPorRole &&
+    rec.isencaoAutorizadaPorRole !== requester.role
+  ) {
+    return res.status(403).json({
+      error: "Violação de governança: papel de autorização de isenção divergente da sessão autenticada.",
+      ssotPersisted: false,
+    });
+  }
+  if (!rec.filialId || !rec.data || !(Number(rec.valor) > 0)) {
+    return res.status(400).json({
+      error: "Filial, data e valor positivo são obrigatórios para lançamento de receita.",
+      ssotPersisted: false,
+    });
+  }
+  const isIsenta = rec.isIsentaRepasse === true;
+  if (isIsenta) {
+    const motivoOk =
+      typeof rec.motivoIsencao === "string" && rec.motivoIsencao.trim().length > 0;
+    const docOk =
+      typeof rec.documentoRefIsencao === "string" &&
+      rec.documentoRefIsencao.trim().length > 0;
+    if (!motivoOk || !docOk) {
+      return res.status(400).json({
+        error: "Isenção de repasse exige motivoIsencao e documentoRefIsencao obrigatórios.",
+        ssotPersisted: false,
+      });
+    }
+  }
+  const receitaId = rec.id || `rec_${crypto.randomUUID()}`;
+  const serverReceita = {
+    ...rec,
+    id: receitaId,
+    valor: Number(rec.valor),
+    criadoPor: requester.name,
+    criadoPorUid: requester.id,
+    criadoEm: rec.criadoEm || new Date().toISOString(),
+    ...(isIsenta
+      ? {
+          isIsentaRepasse: true,
+          isencaoAutorizadaPor: requester.name,
+          isencaoAutorizadaPorUid: requester.id,
+          isencaoAutorizadaPorRole: requester.role,
+          motivoIsencao: rec.motivoIsencao.trim(),
+          documentoRefIsencao: rec.documentoRefIsencao.trim(),
+        }
+      : {
+          isIsentaRepasse: false,
+        }),
+  };
+  try {
+    const { error } = await activeClient.from("receitas").insert([serverReceita]);
+    if (error) {
+      return res.status(500).json({
+        error: `Falha ao gravar receita no SSOT: ${error.message}`,
+        ssotPersisted: false,
+      });
+    }
+    const ip = getClientIP(req);
+    await appendAuditLog(
+      requester.email,
+      requester.role,
+      rec.filialId,
+      `[RECEITA SSOT REGISTRADA] ID ${receitaId} | Filial ${rec.filialId} | Valor R$ ${serverReceita.valor.toFixed(2)}${isIsenta ? ` | ISENÇÃO AUTORIZADA (Doc: ${serverReceita.documentoRefIsencao})` : ""}`,
+      ip,
+    );
+    return res.json({
+      status: "success",
+      ssotPersisted: true,
+      receita: serverReceita,
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      error: `Exceção ao gravar receita no SSOT: ${err?.message || err}`,
+      ssotPersisted: false,
+    });
+  }
+});
+
+app.post("/api/prestacoes/homologar", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Homologação de prestação indisponível em modo de contingência.");
+  }
+  const requester = await authenticateRequest(req);
+  if (!requester) {
+    return res.status(401).json({
+      error: "Token de autorização ausente ou sessão inválida.",
+      ssotPersisted: false,
+    });
+  }
+  if (requester.ativo === false) {
+    return res.status(403).json({
+      error: "Acesso negado. Usuário inativo ou suspenso.",
+      ssotPersisted: false,
+    });
+  }
+  const reqFilialNorm =
+    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
+      ? "SEDE"
+      : requester.filialId;
+  const isSedeTreasury =
+    reqFilialNorm === "SEDE" &&
+    (requester.role === "TESOUREIRO" || requester.role === "SEGUNDO_TESOUREIRO");
+  if (!isSedeTreasury) {
+    return res.status(403).json({
+      error: "Acesso negado: apenas Tesouraria da Sede autorizada pode homologar prestações.",
+      ssotPersisted: false,
+    });
+  }
+  const prestacao = req.body?.prestacao;
+  if (!prestacao || typeof prestacao !== "object" || !prestacao.id) {
+    return res.status(400).json({
+      error: "Dados da prestação são obrigatórios.",
+      ssotPersisted: false,
+    });
+  }
+  if (prestacao.status === "Homologada" || prestacao.status === "Aprovado") {
+    return res.status(409).json({
+      error: "Conflito: esta prestação já se encontra homologada.",
+      ssotPersisted: false,
+    });
+  }
+  if (prestacao.vistoDirigenteLocal !== true) {
+    return res.status(400).json({
+      error: "Ciência prévia obrigatória do Dirigente Local ainda não registrada.",
+      ssotPersisted: false,
+    });
+  }
+  if (
+    prestacao.enviadoPorUid === requester.id ||
+    prestacao.vistoDirigentePorUid === requester.id
+  ) {
+    return res.status(403).json({
+      error: "Segregação de funções: quem submeteu ou concedeu ciência não pode homologar a mesma prestação.",
+      ssotPersisted: false,
+    });
+  }
+  const nowIso = new Date().toISOString();
+  const digest = crypto
+    .createHash("sha256")
+    .update(
+      `${prestacao.id}|${prestacao.filialId}|${prestacao.mesReferencia}|${requester.id}|${nowIso}`,
+    )
+    .digest("hex")
+    .substring(0, 16)
+    .toUpperCase();
+  const hashIntegridade = `SSOT-${digest}`;
+  const updatedPrestacao = {
+    ...prestacao,
+    status: "Aprovado",
+    situacao: "Aprovada e Homologada",
+    homologadoPor: requester.name,
+    homologadoPorUid: requester.id,
+    homologadoPorRole: requester.role,
+    homologadoEm: nowIso,
+    hashIntegridade,
+    observacoes: req.body?.observacoes || prestacao.observacoes,
+  };
+  try {
+    const tbl = activeClient.from("prestacoes_contas");
+    let persistError = null;
+    if (typeof tbl.upsert === "function") {
+      const { error } = await tbl.upsert([updatedPrestacao]);
+      persistError = error || null;
+    } else if (typeof tbl.update === "function") {
+      const { error } = await tbl.update(updatedPrestacao).eq("id", prestacao.id);
+      persistError = error || null;
+    }
+    if (persistError) {
+      return res.status(500).json({
+        error: `Falha ao homologar prestação no SSOT: ${persistError.message}`,
+        ssotPersisted: false,
+      });
+    }
+    const ip = getClientIP(req);
+    await appendAuditLog(
+      requester.email,
+      requester.role,
+      prestacao.filialId || "SEDE",
+      `[PRESTACAO HOMOLOGADA SSOT] ${prestacao.id} (${prestacao.filialId}/${prestacao.mesReferencia}) Hash ${hashIntegridade}`,
+      ip,
+    );
+    return res.json({
+      status: "success",
+      ssotPersisted: true,
+      contingencyMode: false,
+      hashIntegridade,
+      homologadoPor: {
+        id: requester.id,
+        name: requester.name,
+        role: requester.role,
+      },
+      prestacao: updatedPrestacao,
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      error: `Exceção ao homologar prestação no SSOT: ${err?.message || err}`,
+      ssotPersisted: false,
+    });
+  }
+});
+
+app.post("/api/prestacoes/devolver", async (req, res) => {
+  const activeClient = getActiveSupabaseAdmin();
+  if (!activeClient) {
+    return sendContingency503(res, "Devolução de prestação indisponível em modo de contingência.");
+  }
+  const requester = await authenticateRequest(req);
+  if (!requester) {
+    return res.status(401).json({
+      error: "Token de autorização ausente ou sessão inválida.",
+      ssotPersisted: false,
+    });
+  }
+  if (requester.ativo === false) {
+    return res.status(403).json({
+      error: "Acesso negado. Usuário inativo ou suspenso.",
+      ssotPersisted: false,
+    });
+  }
+  const { prestacao, motivo } = req.body || {};
+  if (!prestacao || typeof prestacao !== "object" || !prestacao.id) {
+    return res.status(400).json({
+      error: "Dados da prestação são obrigatórios.",
+      ssotPersisted: false,
+    });
+  }
+  if (typeof motivo !== "string" || motivo.trim().length === 0) {
+    return res.status(400).json({
+      error: "Motivo obrigatório para devolução da prestação.",
+      ssotPersisted: false,
+    });
+  }
+  const reqFilialNorm =
+    requester.filialId === "FILIAL_SEDE" || requester.filialId === "SEDE"
+      ? "SEDE"
+      : requester.filialId;
+  const targetFilialNorm =
+    prestacao.filialId === "FILIAL_SEDE" || prestacao.filialId === "SEDE"
+      ? "SEDE"
+      : prestacao.filialId;
+  const isSedeTreasury =
+    reqFilialNorm === "SEDE" &&
+    (requester.role === "TESOUREIRO" || requester.role === "SEGUNDO_TESOUREIRO");
+  const isLocalManagerOfUnit =
+    requester.role === "DIRIGENTE_LOCAL" && reqFilialNorm === targetFilialNorm;
+  if (!isSedeTreasury && !isLocalManagerOfUnit) {
+    return res.status(403).json({
+      error: "Acesso negado: apenas Tesouraria da Sede ou Dirigente Local da própria congregação pode devolver prestações.",
+      ssotPersisted: false,
+    });
+  }
+  if (prestacao.status === "Homologada" || prestacao.status === "Aprovado") {
+    return res.status(409).json({
+      error: "Não é possível devolver uma prestação já homologada pela Sede.",
+      ssotPersisted: false,
+    });
+  }
+  const nowIso = new Date().toISOString();
+  const updatedPrestacao = {
+    ...prestacao,
+    status: "Devolvida",
+    situacao: "Devolvida para Correção",
+    motivoDevolucao: motivo.trim(),
+    devolvidoPor: requester.name,
+    devolvidoPorUid: requester.id,
+    devolvidoPorRole: requester.role,
+    devolvidoEm: nowIso,
+  };
+  try {
+    const tbl = activeClient.from("prestacoes_contas");
+    let persistError = null;
+    if (typeof tbl.upsert === "function") {
+      const { error } = await tbl.upsert([updatedPrestacao]);
+      persistError = error || null;
+    } else if (typeof tbl.update === "function") {
+      const { error } = await tbl.update(updatedPrestacao).eq("id", prestacao.id);
+      persistError = error || null;
+    }
+    if (persistError) {
+      return res.status(500).json({
+        error: `Falha ao registrar devolução no SSOT: ${persistError.message}`,
+        ssotPersisted: false,
+      });
+    }
+    const ip = getClientIP(req);
+    await appendAuditLog(
+      requester.email,
+      requester.role,
+      prestacao.filialId || "SEDE",
+      `[PRESTACAO DEVOLVIDA SSOT] ${prestacao.id} (${prestacao.filialId}/${prestacao.mesReferencia}) Motivo: ${motivo.trim()}`,
+      ip,
+    );
+    return res.json({
+      status: "success",
+      ssotPersisted: true,
+      prestacao: updatedPrestacao,
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      error: `Exceção ao devolver prestação no SSOT: ${err?.message || err}`,
+      ssotPersisted: false,
+    });
+  }
 });
 app.post("/api/ai/predictive-budget", async (req, res) => {
   const {

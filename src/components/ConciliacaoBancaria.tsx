@@ -244,8 +244,11 @@ export default function ConciliacaoBancaria({
     }
   };
 
+  const isEntradaTx = (tx: TransacaoBancaria) => tx.tipo === 'Entrada' || tx.tipo === 'CREDITO';
+  const isConciliadoTx = (tx: TransacaoBancaria) => tx.status === 'Conciliado' || tx.conciliada === true;
+
   const checkMatching = (tx: TransacaoBancaria) => {
-    if (tx.tipo === 'Entrada') {
+    if (isEntradaTx(tx)) {
       const match = receitas.find(r => {
         if (!isReceitaAtivaParaCalculo(r)) return false;
         if (r.filialId !== 'all' && r.filialId !== currentFilial.id && currentUser.role !== 'ADMIN') return false;
@@ -292,11 +295,11 @@ export default function ConciliacaoBancaria({
     }));
 
     setTransactions(prev =>
-      prev.map(t => (t.id === txId ? { ...t, status: 'Conciliado' as const } : t))
+      prev.map(t => (t.id === txId ? { ...t, status: 'Conciliado' as const, conciliada: true } : t))
     );
 
     if (onUpdateTransacao) {
-      void onUpdateTransacao(txId, { status: 'Conciliado' });
+      void onUpdateTransacao(txId, { status: 'Conciliado', conciliada: true });
     }
   };
 
@@ -312,14 +315,14 @@ export default function ConciliacaoBancaria({
 
       setTimeout(() => {
         const updatedTxs = transactions.map(tx => {
-          if (tx.status === 'Pendente') {
+          if (!isConciliadoTx(tx)) {
             const match = checkMatching(tx);
             if (match && match.score >= 85) {
               setMatchingResults(prev => ({
                 ...prev,
                 [tx.id]: { matchedId: match.id, type: match.type }
               }));
-              return { ...tx, status: 'Conciliado' as const };
+              return { ...tx, status: 'Conciliado' as const, conciliada: true };
             }
           }
           return tx;
@@ -352,7 +355,7 @@ export default function ConciliacaoBancaria({
 
     try {
       const targetFilialId = currentUser.role === 'ADMIN' ? 'SEDE' : currentFilial.id;
-      if (quickFormTx.tipo === 'Entrada') {
+      if (isEntradaTx(quickFormTx)) {
         await onAddReceita({
           data: quickFormTx.data,
           filialId: targetFilialId,
@@ -381,11 +384,11 @@ export default function ConciliacaoBancaria({
       }
 
       setTransactions(prev =>
-        prev.map(t => (t.id === quickFormTx.id ? { ...t, status: 'Conciliado' as const } : t))
+        prev.map(t => (t.id === quickFormTx.id ? { ...t, status: 'Conciliado' as const, conciliada: true } : t))
       );
 
       if (onUpdateTransacao) {
-        await onUpdateTransacao(quickFormTx.id, { status: 'Conciliado', categoriaSugerida: quickCategory || undefined });
+        await onUpdateTransacao(quickFormTx.id, { status: 'Conciliado', conciliada: true, categoriaSugerida: quickCategory || undefined });
       }
 
       setQuickFormTx(null);
@@ -398,8 +401,12 @@ export default function ConciliacaoBancaria({
 
   const filteredTxs = transactions.filter(t => {
     const matchesSearch = t.descricao.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesType = filterType === 'all' || t.tipo === filterType;
-    const matchesStatus = filterStatus === 'all' || t.status === filterStatus;
+    const matchesType =
+      filterType === 'all' ||
+      (filterType === 'Entrada' ? isEntradaTx(t) : !isEntradaTx(t));
+    const matchesStatus =
+      filterStatus === 'all' ||
+      (filterStatus === 'Conciliado' ? isConciliadoTx(t) : !isConciliadoTx(t));
     return matchesSearch && matchesType && matchesStatus;
   });
 
@@ -483,14 +490,14 @@ export default function ConciliacaoBancaria({
             <div className="flex justify-between items-center pb-2 border-b border-slate-50 dark:border-slate-800">
               <span className="text-xs text-slate-500">Pendente de Vínculo</span>
               <span className="text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-600 px-2.5 py-0.5 rounded-full border border-amber-100 dark:border-amber-900/30">
-                {transactions.filter(t => t.status === 'Pendente').length} pendentes
+                {transactions.filter(t => !isConciliadoTx(t)).length} pendentes
               </span>
             </div>
 
             <div className="flex justify-between items-center pb-2 border-b border-slate-50 dark:border-slate-800">
               <span className="text-xs text-slate-500">Conciliadas com o Caixa</span>
               <span className="text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 px-2.5 py-0.5 rounded-full border border-emerald-100 dark:border-emerald-900/30">
-                {transactions.filter(t => t.status === 'Conciliado').length} integradas
+                {transactions.filter(t => isConciliadoTx(t)).length} integradas
               </span>
             </div>
 
@@ -516,7 +523,7 @@ export default function ConciliacaoBancaria({
           </div>
 
           <div className="flex flex-wrap gap-2 w-full md:w-auto items-center">
-            {transactions.some(t => t.status === 'Pendente' && checkMatching(t)) && (
+            {transactions.some(t => !isConciliadoTx(t) && checkMatching(t)) && (
               <button
                 onClick={handleBatchAutoMatch}
                 disabled={isAutoMatching}
@@ -578,7 +585,8 @@ export default function ConciliacaoBancaria({
               {filteredTxs.length > 0 ? (
                 filteredTxs.map((tx) => {
                   const match = checkMatching(tx);
-                  const isConciliated = tx.status === 'Conciliado';
+                  const isConciliated = isConciliadoTx(tx);
+                  const isEntrada = isEntradaTx(tx);
 
                   return (
                     <tr
@@ -594,12 +602,12 @@ export default function ConciliacaoBancaria({
                         <div className="flex items-center gap-2">
                           <div
                             className={`p-1.5 rounded-lg ${
-                              tx.tipo === 'Entrada'
+                              isEntrada
                                 ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600'
                                 : 'bg-red-100 dark:bg-red-950/50 text-red-600'
                             }`}
                           >
-                            {tx.tipo === 'Entrada' ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownLeft className="h-3.5 w-3.5" />}
+                            {isEntrada ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownLeft className="h-3.5 w-3.5" />}
                           </div>
                           <div>
                             <p className="font-bold text-slate-800 dark:text-slate-200">{tx.descricao}</p>
@@ -607,8 +615,8 @@ export default function ConciliacaoBancaria({
                           </div>
                         </div>
                       </td>
-                      <td className={`p-4 text-right font-bold ${tx.tipo === 'Entrada' ? 'text-emerald-600' : 'text-red-500'}`}>
-                        {tx.tipo === 'Entrada' ? '+' : '-'} {formatCurrency(tx.valor)}
+                      <td className={`p-4 text-right font-bold ${isEntrada ? 'text-emerald-600' : 'text-red-500'}`}>
+                        {isEntrada ? '+' : '-'} {formatCurrency(tx.valor)}
                       </td>
                       <td className="p-4">
                         {isConciliated ? (
@@ -716,8 +724,8 @@ export default function ConciliacaoBancaria({
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Tipo de Fluxo:</span>
-                <span className={`font-bold uppercase ${quickFormTx.tipo === 'Entrada' ? 'text-emerald-600' : 'text-red-500'}`}>
-                  {quickFormTx.tipo}
+                <span className={`font-bold uppercase ${isEntradaTx(quickFormTx) ? 'text-emerald-600' : 'text-red-500'}`}>
+                  {isEntradaTx(quickFormTx) ? 'Entrada' : 'Saída'}
                 </span>
               </div>
               <div className="flex justify-between border-t pt-1.5 mt-1.5">
@@ -736,7 +744,7 @@ export default function ConciliacaoBancaria({
                   className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent p-2.5 text-slate-800 dark:text-slate-100 focus:ring-1 focus:ring-indigo-500"
                 >
                   <option value="">-- Selecione a Categoria --</option>
-                  {quickFormTx.tipo === 'Entrada' ? (
+                  {isEntradaTx(quickFormTx) ? (
                     <>
                       <option value="Dízimos">Dízimos</option>
                       <option value="Ofertas">Ofertas</option>

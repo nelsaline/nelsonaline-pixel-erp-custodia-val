@@ -360,9 +360,14 @@ export default function Header({
                   .filter((f) => {
                     if ((currentUser.role as string) === 'DIRIGENTE_LOCAL') {
                       const savedDF = readSafeStorage<any[]>('st_dirigentes_filiais', Array.isArray);
-                      const dFiliais = savedDF.status === 'FOUND' ? savedDF.data : initialDirigentesFiliais;
-                      return dFiliais.some(
-                        (df: any) => df.userId === currentUser.id && df.filialId === f.id && df.ativo
+                      if (savedDF.status === 'FOUND') {
+                        return savedDF.data.some(
+                          (df: any) => df.userId === currentUser.id && df.filialId === f.id && df.ativo
+                        );
+                      }
+                      return (
+                        f.id === currentUser.filialId ||
+                        initialDirigentesFiliais[f.id] === currentUser.name
                       );
                     }
                     return f.id !== 'SEDE';

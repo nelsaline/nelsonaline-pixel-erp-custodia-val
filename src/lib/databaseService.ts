@@ -285,6 +285,22 @@ export const databaseService = {
 
     return created;
   },
+  async updateReceita(id: string, updates: Partial<Receita>, actor?: User): Promise<Receita | null> {
+    const list = await this.getReceitas();
+    const idx = list.findIndex(r => r.id === id);
+    if (idx === -1) return null;
+    if (actor) {
+      if (!can(actor, Permission.RETIFICAR_RECEITA)) {
+        throw new Error('Acesso negado: perfil atual não possui permissão para atualizar receitas.');
+      }
+      if (!canAccessFilialData(actor, list[idx].filialId)) {
+        throw new Error('Acesso negado: atualização restrita à própria congregação.');
+      }
+    }
+    list[idx] = { ...list[idx], ...updates };
+    setStored('st_receitas', list);
+    return list[idx];
+  },
   async retificarReceita(
     id: string,
     motivo: string,
@@ -2117,13 +2133,23 @@ export const databaseService = {
   },
 
   async updateInventario(
-    id: string,
-    updates: Partial<InventarioAnual>
+    idOrItem: string | InventarioAnual,
+    updates?: Partial<InventarioAnual>
   ): Promise<InventarioAnual | null> {
     const list = await this.getInventarios();
-    const idx = list.findIndex(i => i.id === id);
-    if (idx === -1) return null;
-    list[idx] = { ...list[idx], ...updates };
+    if (typeof idOrItem === 'string') {
+      const idx = list.findIndex(i => i.id === idOrItem);
+      if (idx === -1) return null;
+      list[idx] = { ...list[idx], ...(updates || {}) };
+      setStored('st_inventarios', list);
+      return list[idx];
+    }
+    const idx = list.findIndex(i => i.id === idOrItem.id);
+    if (idx === -1) {
+      setStored('st_inventarios', [idOrItem, ...list]);
+      return idOrItem;
+    }
+    list[idx] = { ...list[idx], ...idOrItem };
     setStored('st_inventarios', list);
     return list[idx];
   },
@@ -2135,14 +2161,15 @@ export const databaseService = {
   },
 
   async addSolicitacaoRetificacao(
-    sol: Omit<SolicitacaoRetificacao, 'id' | 'dataSolicitacao' | 'status'>
+    sol: Omit<SolicitacaoRetificacao, 'id'> | Omit<SolicitacaoRetificacao, 'id' | 'dataSolicitacao' | 'status'>,
+    _actor?: User
   ): Promise<SolicitacaoRetificacao> {
     const list = await this.getSolicitacoesRetificacao();
     const created: SolicitacaoRetificacao = {
       ...sol,
       id: `sol_ret_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
       status: 'PENDENTE',
-      dataSolicitacao: new Date().toISOString()
+      dataSolicitacao: (sol as Partial<SolicitacaoRetificacao>).dataSolicitacao || new Date().toISOString()
     };
     setStored('st_solicitacoes_retificacao', [created, ...list]);
     return created;

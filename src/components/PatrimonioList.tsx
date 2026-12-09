@@ -4,20 +4,34 @@ import {
   MapPin, User as UserIcon, Calendar, CheckCircle2, AlertTriangle, X, 
   Paperclip, Camera, UploadCloud, Edit3, Trash2, Box
 } from 'lucide-react';
-import { User, Filial, Patrimonio, EstadoConservacaoBem, PatrimonioSituacao } from '../types';
+import { User, Filial, Patrimonio, AuditoriaLog, EstadoConservacaoBem, PatrimonioSituacao } from '../types';
 import { databaseService } from '../lib/databaseService';
 import { can, Permission } from '../lib/permissions';
 import { SYSTEM_CONFIG } from '../config/institucional';
 import PatrimonioInventario from './PatrimonioInventario';
 
 interface PatrimonioListProps {
+  patrimonios?: Patrimonio[];
+  isLoading?: boolean;
+  onAddPatrimonio?: (newPat: any, fotoFile?: File) => Promise<Patrimonio>;
+  onUpdatePatrimonio?: (id: string, updates: Partial<Patrimonio>) => Promise<void>;
+  onDeletePatrimonio?: (id: string) => Promise<void>;
   currentUser: User;
   currentFilial: Filial;
   addAuditLog: (desc: string) => void;
+  auditoriaLogs?: AuditoriaLog[];
+  portalMode?: string;
 }
 
-export default function PatrimonioList({ currentUser, currentFilial, addAuditLog }: PatrimonioListProps) {
-  const [patrimonios, setPatrimonios] = useState<Patrimonio[]>([]);
+export default function PatrimonioList({
+  patrimonios: propPatrimonios,
+  onAddPatrimonio,
+  onUpdatePatrimonio,
+  currentUser,
+  currentFilial,
+  addAuditLog,
+}: PatrimonioListProps) {
+  const [patrimonios, setPatrimonios] = useState<Patrimonio[]>(() => propPatrimonios || []);
   const [activeSubTab, setActiveSubTab] = useState<'bens' | 'inventario'>('bens');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategoria, setSelectedCategoria] = useState('all');
@@ -50,6 +64,14 @@ export default function PatrimonioList({ currentUser, currentFilial, addAuditLog
   });
 
   const loadPatrimonios = async () => {
+    if (Array.isArray(propPatrimonios)) {
+      setPatrimonios(
+        currentFilial.id === 'SEDE'
+          ? propPatrimonios
+          : propPatrimonios.filter(p => p.filialId === currentFilial.id)
+      );
+      return;
+    }
     const list = await databaseService.getPatrimonios();
     if (currentFilial.id === 'SEDE') {
       setPatrimonios(list);
@@ -60,7 +82,7 @@ export default function PatrimonioList({ currentUser, currentFilial, addAuditLog
 
   useEffect(() => {
     loadPatrimonios();
-  }, [currentFilial.id]);
+  }, [currentFilial.id, propPatrimonios]);
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,7 +111,11 @@ export default function PatrimonioList({ currentUser, currentFilial, addAuditLog
         criadoEm: new Date().toISOString()
       };
 
-      await databaseService.addPatrimonio(novo, currentUser);
+      if (onAddPatrimonio) {
+        await onAddPatrimonio(novo);
+      } else {
+        await databaseService.addPatrimonio(novo, undefined, currentUser);
+      }
       addAuditLog(`Cadastrou bem patrimonial ${codigo} — ${novo.nome} na unidade ${currentFilial.name}.`);
       setShowAddForm(false);
       await loadPatrimonios();
@@ -104,7 +130,11 @@ export default function PatrimonioList({ currentUser, currentFilial, addAuditLog
       setFeedback({ tipo: 'err', texto: 'Acesso Negado: Seu perfil não possui permissão para baixar bens patrimoniais.' });
       return;
     }
-    await databaseService.baixarPatrimonio(item.id, currentUser);
+    if (onUpdatePatrimonio) {
+      await onUpdatePatrimonio(item.id, { situacao: 'Baixado' });
+    } else {
+      await databaseService.baixarPatrimonio(item.id, currentUser);
+    }
     addAuditLog(`Efetuou baixa patrimonial do bem ${item.codigoPatrimonial} (${item.descricao}).`);
     await loadPatrimonios();
     setFeedback({ tipo: 'ok', texto: `Bem ${item.codigoPatrimonial} baixado com sucesso.` });
@@ -298,7 +328,7 @@ export default function PatrimonioList({ currentUser, currentFilial, addAuditLog
                         <td className="p-4 font-mono font-bold text-indigo-600">{p.codigoPatrimonial}</td>
                         <td className="p-4 font-semibold text-slate-900 dark:text-white">{p.nome}</td>
                         <td className="p-4 text-slate-600">{p.categoria}</td>
-                        <p className="p-4 font-bold">{(p.valorAquisicao || p.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+                        <td className="p-4 font-bold">{(p.valorAquisicao || p.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
                         <td className="p-4">
                           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">{p.situacao}</span>
                         </td>

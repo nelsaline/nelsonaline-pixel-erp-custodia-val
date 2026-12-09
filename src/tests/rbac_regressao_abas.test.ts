@@ -849,7 +849,7 @@ describe('CORREÇÃO DE REGRESSÃO — RBAC, Abas por Perfil e Alçada Backend/F
           ativo: true
         }
       ],
-      { failTable: 'usuarios' }
+      { failTable: 'auth' }
     );
     setSupabaseAdmin(failingMock as any);
 

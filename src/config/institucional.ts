@@ -17,7 +17,9 @@ export interface ConfiguracaoInstitucional {
   emailContato?: string;
   emailInstitucional?: string;
   pastorPresidente?: string;
+  presidente?: string;
   tesoureiroGeral?: string;
+  tokenPlaceholder?: string;
   assinaturasOficiais?: {
     presidente: { nome: string; cargo: string };
     tesoureiro: { nome: string; cargo: string };
@@ -45,7 +47,9 @@ export const CONFIG_INSTITUCIONAL: ConfiguracaoInstitucional = {
   emailContato: 'contato@adbras.org.br',
   emailInstitucional: 'tesouraria@adbraspb.org.br',
   pastorPresidente: 'Pr. Presidente da Mesa Diretora',
+  presidente: 'Pr. Presidente da Mesa Diretora',
   tesoureiroGeral: 'Tesouraria Geral da Sede',
+  tokenPlaceholder: '000000',
   assinaturasOficiais: {
     presidente: { nome: 'Pr. Presidente da Mesa Diretora', cargo: 'Presidente' },
     tesoureiro: { nome: 'Tesouraria Geral da Sede', cargo: '1º Tesoureiro' },
@@ -58,6 +62,8 @@ export const SYSTEM_CONFIG = {
   nomeSistema: 'ERP Financeiro AD Brás Paraíba',
   versao: CONFIG_INSTITUCIONAL.versaoSistema,
   erpVersionLabel: CONFIG_INSTITUCIONAL.erpVersionLabel,
+  legalNameLine1: CONFIG_INSTITUCIONAL.legalNameLine1,
+  legalNameLine2: CONFIG_INSTITUCIONAL.legalNameLine2,
   logoPadrao: '/logo_adbras.png',
   logoOficial: '/logo_adbras_oficial_original.jpg',
   tokenPlaceholder: '000000',
